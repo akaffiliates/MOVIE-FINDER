@@ -1,0 +1,6 @@
+{
+  "name": "CineTrace",
+  "description": "Identify movies, TV shows, anime, K-dramas, and exact scenes from any social media clip URL, uploaded video, screenshot, or scene description.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

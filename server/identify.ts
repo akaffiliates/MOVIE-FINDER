@@ -8,10 +8,12 @@ import type {
   IdentifyRequest,
   MediaCategory,
   SceneAnswer,
+  SimilarTitle,
   SourceCitation,
   StreamingOption,
 } from '../src/types.ts';
 import { extractClipMetadata, validateExternalUrl } from './clipMeta.ts';
+import { lookupRealMoviePoster } from './moviePoster.ts';
 
 const GEMINI_MODEL = 'gemini-helium';
 const ALLOWED_FRAME_MIME_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp']);
@@ -128,6 +130,8 @@ const IDENTIFICATION_SCHEMA = {
     country: { type: 'string' },
     rating: { type: 'string' },
     soundtrackNote: { type: 'string' },
+    iconicLine: { type: 'string' },
+    trivia: { type: 'string' },
     accessWarning: { type: 'string' },
     whereToWatch: {
       type: 'array',
@@ -158,6 +162,22 @@ const IDENTIFICATION_SCHEMA = {
         required: ['title', 'year', 'mediaType', 'confidence', 'reason'],
       },
     },
+    similarTitles: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: {
+          title: { type: 'string' },
+          year: { type: 'string' },
+          mediaType: {
+            type: 'string',
+            enum: ['Movie', 'TV Series', 'Anime', 'K-Drama', 'Documentary', 'Short Film', 'Web Series', 'Unknown'],
+          },
+          reason: { type: 'string' },
+        },
+        required: ['title', 'year', 'mediaType', 'reason'],
+      },
+    },
     followUpSuggestions: {
       type: 'array',
       items: { type: 'string' },
@@ -175,6 +195,7 @@ const IDENTIFICATION_SCHEMA = {
     'genres',
     'whereToWatch',
     'alternatives',
+    'similarTitles',
     'followUpSuggestions',
   ],
 };
@@ -237,7 +258,6 @@ export async function runMovieIdentification(req: IdentifyRequest): Promise<Iden
     throw err;
   }
 
-  // Build Pass 1 multimodal + grounded research prompt
   const contextLines: string[] = [];
   if (validatedUrl) {
     contextLines.push(`Social media clip URL: ${validatedUrl}`);
@@ -269,16 +289,20 @@ export async function runMovieIdentification(req: IdentifyRequest): Promise<Iden
   }
   contextLines.push(`User streaming region preference: ${region}`);
 
-  const pass1System = `You are CineTrace, a world-class film, TV series, anime, K-drama, Bollywood, and regional cinema recognition specialist (like Shazam for movie clips).
-Your mission is to identify the EXACT title, release year, season/episode (if episodic), and approximate scene timestamp behind the user's clip URL, frames, or scene description.
-Rules:
-1. Never fabricate or invent a title when you truly cannot access the clip content. If a URL is private/login-walled (like an Instagram Reel or TikTok without title, thumbnail, or user clues) and web search / url_context cannot reveal what is in that clip, clearly state that you need a screenshot, uploaded clip, or caption clue and mark the verdict as "needs_clues".
-2. Ignore fan-edit overlays, vertical cropping, speed changes, or swapped TikTok/Reel background songs when matching the underlying visual movie/show.
-3. Cover Hollywood, Bollywood, South Indian cinema (Tamil, Telugu, Malayalam, Kannada), Korean dramas, Japanese anime, European cinema, web series, and classics equally well.
-4. Use Google Search to verify: exact release year, runtime or episode count, director/creator, lead cast, IMDb/Rotten Tomatoes rating, scene timing/context, and current streaming platforms in ${region}.
-5. Include 2–3 runner-up alternative matches if there is any ambiguity.
-6. Keep plot summaries completely spoiler-free for major twists.
-7. Include 3 brief, helpful follow-up questions a viewer might ask about this scene (for example about the soundtrack, filming location, or next episode).`;
+  const pass1System = `You are CineTrace, a world-class film, TV series, anime, K-drama, Bollywood, South Indian, and regional cinema recognition specialist (like Shazam for movie clips).
+Strict Honesty & Accuracy Rules:
+1. NEVER make up, guess randomly, or invent a movie title. If a social media URL is private/login-walled (such as an Instagram Reel, Facebook video, or private TikTok with NO accessible caption/thumbnail/frames) and web search + url_context cannot reveal what is inside that exact clip, set verdict to "needs_clues", set title to "Unconfirmed Title", confidence under 25, and clearly tell the user to upload a screenshot or short clip.
+2. When you DO have visual frames, clip metadata, YouTube video ID/title, or a scene description, verify the EXACT real movie/show/anime/K-drama title, year, cast, director, IMDb/MAL rating, season/episode, and streaming platforms in ${region} using Google Search.
+3. Ignore fan-edit overlays, vertical cropping, speed-ups, or swapped TikTok/Reel background music when matching the underlying real movie or series.
+4. For Hindi, Bollywood, Tamil, Telugu, Malayalam, Kannada, Korean, Japanese anime, and Hollywood clips alike, use the authentic official English/Romanized title (and put original script title in originalTitle when relevant).
+5. Include:
+   - Exact approximate scene timestamp or episode position (verify when known; never fabricate exact seconds if unknown—state approximate moment honestly)
+   - Spoiler-free synopsis
+   - 1 iconic verified line/quote from the movie/scene if known (leave blank if unsure)
+   - 1 interesting verified behind-the-scenes trivia fact about this movie/scene
+   - 2–3 runner-up alternative matches if uncertain
+   - 3 real similar movies/shows viewers who liked this would enjoy
+   - 3 helpful follow-up questions.`;
 
   const inputBlocks: Array<
     { type: 'image'; mime_type: string; data: string } | { type: 'text'; text: string }
@@ -294,7 +318,7 @@ Rules:
 
   inputBlocks.push({
     type: 'text',
-    text: `Identify the movie, TV series, anime, or show from this clip submission and verify details with web search:\n\n${contextLines.join('\n')}\n\nProvide a thorough factual breakdown covering: exact verdict (exact/strong/likely/needs_clues), confidence %, title, original title, media type, year, runtime or episode info, season/episode if applicable, approximate scene timestamp (e.g. "01:14:20 – 01:15:50" or "S02 E05 · ~24:10" when verifiable, otherwise state "Scene timing approximate" with sequence position like "Act 2 climax"), scene title & explanation of how this clip matches, spoiler-free synopsis, director/creator, lead cast, genres, language, country, rating, soundtrack note (if relevant), streaming platforms in ${region}, 2–3 alternative matches, any access warning, and 3 follow-up questions.`,
+    text: `Identify the real movie, TV series, anime, or show from this submission and verify details with web search:\n\n${contextLines.join('\n')}\n\nProvide a thorough factual breakdown covering: exact verdict (exact/strong/likely/needs_clues), confidence %, title, original title, media type, year, runtime or episode info, season/episode if applicable, approximate scene timestamp, scene title & explanation of how this clip matches, spoiler-free synopsis, director/creator, lead cast, genres, language, country, rating, soundtrack note, optional iconic quote, optional verified trivia fact, streaming platforms in ${region}, 2–3 alternative matches, 3 similar movies/shows to watch next, any access warning, and 3 follow-up questions.`,
   });
 
   const tools: Array<{ type: 'google_search' } | { type: 'url_context' }> = [{ type: 'google_search' }];
@@ -317,7 +341,6 @@ Rules:
     throw new Error('Could not generate an identification report. Please try again with a screenshot or description.');
   }
 
-  // Pass 2: Format verified grounded report into strict structured JSON
   const pass2 = await ai.interactions.create({
     model: GEMINI_MODEL,
     system_instruction: `Extract the exact movie/show identification findings from the provided research report into the requested JSON schema. Stay strictly faithful to the report—do NOT invent facts or override a "needs_clues" verdict. Use empty strings for unavailable optional fields. Ensure confidence is an integer between 0 and 100.`,
@@ -356,6 +379,15 @@ Rules:
   const rawMediaType = typeof parsed.mediaType === 'string' ? parsed.mediaType : 'Unknown';
   const mediaType = (validMediaTypes.has(rawMediaType) ? rawMediaType : 'Unknown') as MediaCategory;
 
+  const title = typeof parsed.title === 'string' && parsed.title.trim() ? parsed.title.trim() : 'Unconfirmed Title';
+  const year = typeof parsed.year === 'string' ? parsed.year.trim() : '';
+
+  // Enrich confirmed real matches with real official movie/TV/anime poster artwork from iTunes, TVMaze, Jikan, or Wikipedia
+  const posterMatch =
+    verdict !== 'needs_clues' && title !== 'Unconfirmed Title'
+      ? await lookupRealMoviePoster(title, year, mediaType)
+      : {};
+
   const querySummary =
     clipMeta?.title ||
     (description ? description.slice(0, 90) : '') ||
@@ -391,9 +423,29 @@ Rules:
         }))
     : [];
 
+  const similarTitles: SimilarTitle[] = Array.isArray(parsed.similarTitles)
+    ? parsed.similarTitles
+        .filter((s): s is Record<string, unknown> => !!s && typeof s === 'object' && typeof s.title === 'string')
+        .slice(0, 4)
+        .map((s) => ({
+          title: String(s.title).trim(),
+          year: typeof s.year === 'string' ? s.year.trim() : '',
+          mediaType: (validMediaTypes.has(String(s.mediaType)) ? String(s.mediaType) : 'Unknown') as MediaCategory,
+          reason: typeof s.reason === 'string' ? s.reason.trim() : '',
+        }))
+    : [];
+
   const accessWarning =
     (typeof parsed.accessWarning === 'string' && parsed.accessWarning.trim()) ||
     (!clipMeta?.metadataAccessible && clipMeta?.accessNote ? clipMeta.accessNote : undefined);
+
+  const rating =
+    (typeof parsed.rating === 'string' && parsed.rating.trim()) || posterMatch.verifiedRating || undefined;
+
+  const runtimeOrEpisodes =
+    (typeof parsed.runtimeOrEpisodes === 'string' && parsed.runtimeOrEpisodes.trim()) ||
+    posterMatch.verifiedRuntime ||
+    undefined;
 
   return {
     id: crypto.randomUUID(),
@@ -405,17 +457,14 @@ Rules:
     region,
     verdict,
     confidence: Math.max(0, Math.min(100, Math.round(Number(parsed.confidence) || 0))),
-    title: typeof parsed.title === 'string' && parsed.title.trim() ? parsed.title.trim() : 'Unconfirmed Title',
+    title,
     originalTitle:
       typeof parsed.originalTitle === 'string' && parsed.originalTitle.trim()
         ? parsed.originalTitle.trim()
         : undefined,
     mediaType,
-    year: typeof parsed.year === 'string' ? parsed.year.trim() : '',
-    runtimeOrEpisodes:
-      typeof parsed.runtimeOrEpisodes === 'string' && parsed.runtimeOrEpisodes.trim()
-        ? parsed.runtimeOrEpisodes.trim()
-        : undefined,
+    year: year || posterMatch.verifiedYear || '',
+    runtimeOrEpisodes,
     seasonEpisode:
       typeof parsed.seasonEpisode === 'string' && parsed.seasonEpisode.trim()
         ? parsed.seasonEpisode.trim()
@@ -445,13 +494,27 @@ Rules:
       typeof parsed.language === 'string' && parsed.language.trim() ? parsed.language.trim() : undefined,
     country:
       typeof parsed.country === 'string' && parsed.country.trim() ? parsed.country.trim() : undefined,
-    rating: typeof parsed.rating === 'string' && parsed.rating.trim() ? parsed.rating.trim() : undefined,
+    rating,
+    contentRating: posterMatch.contentRating,
     soundtrackNote:
       typeof parsed.soundtrackNote === 'string' && parsed.soundtrackNote.trim()
         ? parsed.soundtrackNote.trim()
         : undefined,
+    iconicLine:
+      typeof parsed.iconicLine === 'string' && parsed.iconicLine.trim()
+        ? parsed.iconicLine.trim()
+        : undefined,
+    trivia:
+      typeof parsed.trivia === 'string' && parsed.trivia.trim() ? parsed.trivia.trim() : undefined,
+    posterDataUrl: posterMatch.posterDataUrl,
+    posterSource: posterMatch.posterSource,
+    officialInfoUrl:
+      posterMatch.officialInfoUrl && isSafeHttpUrl(posterMatch.officialInfoUrl)
+        ? posterMatch.officialInfoUrl
+        : undefined,
     whereToWatch,
     alternatives,
+    similarTitles,
     sources: citations,
     analyzedFrames,
     accessWarning,

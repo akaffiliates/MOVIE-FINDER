@@ -21,11 +21,12 @@ function safePersist(items: IdentificationResult[]): boolean {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(items));
     return true;
   } catch {
-    // Trim heavy base64 frames on older entries when storage quota gets tight
+    // Trim heavy base64 frames on older entries first while preserving posters for recent cards
     try {
       const compact = items.map((item, idx) => ({
         ...item,
-        analyzedFrames: idx < 5 ? item.analyzedFrames.slice(0, 1) : [],
+        posterDataUrl: idx < 12 ? item.posterDataUrl : undefined,
+        analyzedFrames: idx < 4 ? item.analyzedFrames.slice(0, 1) : [],
       }));
       localStorage.setItem(STORAGE_KEY, JSON.stringify(compact));
       return true;
@@ -38,7 +39,7 @@ function safePersist(items: IdentificationResult[]): boolean {
 export function upsertHistoryItem(item: IdentificationResult): IdentificationResult[] {
   const existing = loadLibrary();
   const filtered = existing.filter((entry) => entry.id !== item.id);
-  const next = [{ ...item, analyzedFrames: item.analyzedFrames.slice(0, 3) }, ...filtered].slice(
+  const next = [{ ...item, analyzedFrames: item.analyzedFrames.slice(0, 2) }, ...filtered].slice(
     0,
     MAX_HISTORY_ITEMS
   );

@@ -279,7 +279,7 @@ export async function extractClipMetadata(rawUrl: string): Promise<{
     const ytId = extractYouTubeVideoId(validated);
     oembedData = await fetchJsonWithTimeout(`https://www.youtube.com/oembed?url=${encoded}&format=json`);
     if (ytId) {
-      thumbnailUrlCandidate = `https://i.ytimg.com/vi/${ytId}/hqdefault.jpg`;
+      thumbnailUrlCandidate = `https://i.ytimg.com/vi/${ytId}/maxresdefault.jpg`;
     }
   } else if (platform.id === 'tiktok') {
     oembedData = await fetchJsonWithTimeout(`https://www.tiktok.com/oembed?url=${encoded}`);
@@ -317,6 +317,11 @@ export async function extractClipMetadata(rawUrl: string): Promise<{
   let thumbnailFrame: FramePayload | null = null;
   if (thumbnailUrlCandidate) {
     thumbnailFrame = await fetchAllowedThumbnail(thumbnailUrlCandidate);
+    if (!thumbnailFrame && platform.id === 'youtube' && thumbnailUrlCandidate.endsWith('/maxresdefault.jpg')) {
+      thumbnailFrame = await fetchAllowedThumbnail(
+        thumbnailUrlCandidate.replace('/maxresdefault.jpg', '/hqdefault.jpg')
+      );
+    }
     if (thumbnailFrame) {
       meta.thumbnailFetched = true;
       meta.thumbnailDataUrl = `data:${thumbnailFrame.mimeType};base64,${thumbnailFrame.data}`;

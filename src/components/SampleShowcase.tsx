@@ -43,7 +43,7 @@ interface SampleShowcaseProps {
 
 export function SampleShowcase({ disabled, onRunSample }: SampleShowcaseProps) {
   return (
-    <section id="examples" className="mx-auto max-w-[1280px] px-6 py-20 border-t border-white/[0.08]">
+    <section id="examples" className="mx-auto max-w-[1280px] px-4 sm:px-6 py-16 sm:py-20 border-t border-white/[0.08]">
       <div className="flex flex-col gap-3 md:flex-row md:items-end md:justify-between">
         <div>
           <h2 className="font-display text-3xl sm:text-4xl font-semibold tracking-tight text-[#F4F4F2]">

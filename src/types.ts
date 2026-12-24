@@ -26,6 +26,13 @@ export interface AlternativeMatch {
   reason: string;
 }
 
+export interface SimilarTitle {
+  title: string;
+  year: string;
+  mediaType: MediaCategory;
+  reason: string;
+}
+
 export interface SourceCitation {
   title: string;
   url: string;
@@ -70,9 +77,16 @@ export interface IdentificationResult {
   language?: string;
   country?: string;
   rating?: string;
+  contentRating?: string;
   soundtrackNote?: string;
+  iconicLine?: string;
+  trivia?: string;
+  posterDataUrl?: string;
+  posterSource?: string;
+  officialInfoUrl?: string;
   whereToWatch: StreamingOption[];
   alternatives: AlternativeMatch[];
+  similarTitles: SimilarTitle[];
   sources: SourceCitation[];
   analyzedFrames: string[];
   accessWarning?: string;

@@ -41,12 +41,77 @@
   }
 }
 
+@keyframes scanVertical {
+  0%,
+  100% {
+    transform: translateY(0%);
+    opacity: 0.9;
+  }
+  50% {
+    transform: translateY(100%);
+    opacity: 0.5;
+  }
+}
+
+@keyframes reelSpin {
+  0% {
+    transform: rotate(0deg);
+  }
+  100% {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes eqPulse {
+  0%,
+  100% {
+    transform: scaleY(0.28);
+    opacity: 0.55;
+  }
+  50% {
+    transform: scaleY(1);
+    opacity: 1;
+  }
+}
+
+@keyframes fadeSlideUp {
+  0% {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
 .animate-film-scan {
-  animation: filmScan 1.8s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+  animation: filmScan 1.7s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+}
+
+.animate-scan-vertical {
+  animation: scanVertical 2.2s ease-in-out infinite;
+}
+
+.animate-reel-spin {
+  animation: reelSpin 9s linear infinite;
+}
+
+.animate-eq-bar {
+  transform-origin: bottom;
+  animation: eqPulse 1.15s ease-in-out infinite;
+}
+
+.animate-fade-slide {
+  animation: fadeSlideUp 0.4s cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .animate-film-scan {
+  .animate-film-scan,
+  .animate-scan-vertical,
+  .animate-reel-spin,
+  .animate-eq-bar,
+  .animate-fade-slide {
     animation: none;
   }
   html {

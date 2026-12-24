@@ -184,7 +184,7 @@ export default function App() {
   const recentPreview = library.slice(0, 3);
 
   return (
-    <div className="flex min-h-screen flex-col bg-[#0A0A0B] text-[#F4F4F2]">
+    <div className="flex min-h-screen flex-col overflow-x-hidden bg-[#0A0A0B] text-[#F4F4F2]">
       <Header
         activeView={view}
         savedCount={savedCount}
@@ -212,11 +212,11 @@ export default function App() {
             onStartNewSearch={handleNavigateHome}
           />
         ) : isScanning ? (
-          <div className="mx-auto max-w-[1280px] px-6 py-16">
+          <div className="mx-auto max-w-[1280px] px-4 sm:px-6 py-10 sm:py-16">
             <ScanningState mode={mode} previewFrames={scanFrames} queryText={scanQuery} />
           </div>
         ) : currentResult ? (
-          <div className="mx-auto max-w-[1280px] px-6 py-12">
+          <div className="mx-auto max-w-[1280px] px-4 sm:px-6 py-8 sm:py-12">
             <ResultView
               result={currentResult}
               onBack={() => {
@@ -233,16 +233,17 @@ export default function App() {
                 window.scrollTo({ top: 0, behavior: 'smooth' });
               }}
               onSelectAlternative={handleSelectAlternative}
+              onNotify={showToast}
               isRefining={isScanning}
             />
           </div>
         ) : (
           <>
             {/* Hero Split Section */}
-            <section className="mx-auto max-w-[1280px] px-6 pt-12 pb-16 lg:pt-16 lg:pb-20">
-              <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-12 items-stretch">
+            <section className="mx-auto max-w-[1280px] px-4 sm:px-6 pt-8 pb-14 lg:pt-16 lg:pb-20">
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-stretch">
                 {/* Left Column: Headline + Working Finder */}
-                <div className="lg:col-span-7 flex flex-col justify-center">
+                <div className="min-w-0 lg:col-span-7 flex flex-col justify-center">
                   <p className="text-xs font-semibold text-[#F5A623]">
                     Instant clip recognition · No account required
                   </p>
@@ -337,7 +338,7 @@ export default function App() {
 
             {/* Recent History Preview (only if user has searched before) */}
             {recentPreview.length > 0 && (
-              <section className="mx-auto max-w-[1280px] px-6 py-12 border-t border-white/[0.08]">
+              <section className="mx-auto max-w-[1280px] px-4 sm:px-6 py-12 border-t border-white/[0.08]">
                 <div className="flex items-end justify-between gap-4">
                   <h2 className="font-display text-2xl font-semibold text-[#F4F4F2]">
                     Recent discoveries
@@ -353,31 +354,44 @@ export default function App() {
                     View all ({library.length})
                   </button>
                 </div>
-                <div className="mt-6 grid grid-cols-1 md:grid-cols-3 gap-5">
-                  {recentPreview.map((item) => (
-                    <button
-                      key={item.id}
-                      type="button"
-                      onClick={() => {
-                        setCurrentResult(item);
-                        window.scrollTo({ top: 0, behavior: 'smooth' });
-                      }}
-                      className="rounded-xl border border-white/[0.08] bg-[#131316] p-5 text-left transition-colors hover:border-[#F5A623]/40 cursor-pointer"
-                    >
-                      <p className="text-xs text-[#9B9BA3] tabular-nums">
-                        {item.mediaType}
-                        {item.year ? ` · ${item.year}` : ''}
-                      </p>
-                      <h3 className="mt-1.5 font-display text-lg font-semibold text-[#F4F4F2]">
-                        {item.title}
-                      </h3>
-                      {item.sceneTimestamp && (
-                        <p className="mt-1.5 font-mono text-xs text-[#F5A623] tabular-nums">
-                          {item.sceneTimestamp}
-                        </p>
-                      )}
-                    </button>
-                  ))}
+                <div className="mt-6 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
+                  {recentPreview.map((item) => {
+                    const thumb = item.posterDataUrl || item.analyzedFrames?.[0];
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        onClick={() => {
+                          setCurrentResult(item);
+                          window.scrollTo({ top: 0, behavior: 'smooth' });
+                        }}
+                        className="flex gap-4 rounded-xl border border-white/[0.08] bg-[#131316] p-4 text-left transition-colors hover:border-[#F5A623]/40 cursor-pointer"
+                      >
+                        {thumb && (
+                          <img
+                            src={thumb}
+                            alt={item.title}
+                            referrerPolicy="no-referrer"
+                            className="h-24 w-16 shrink-0 rounded-md border border-white/[0.08] object-cover"
+                          />
+                        )}
+                        <div className="min-w-0 flex-1 flex flex-col justify-center">
+                          <p className="text-xs text-[#9B9BA3] tabular-nums truncate">
+                            {item.mediaType}
+                            {item.year ? ` · ${item.year}` : ''}
+                          </p>
+                          <h3 className="mt-1 font-display text-base font-semibold text-[#F4F4F2] line-clamp-2">
+                            {item.title}
+                          </h3>
+                          {item.sceneTimestamp && (
+                            <p className="mt-1 font-mono text-xs text-[#F5A623] tabular-nums truncate">
+                              {item.sceneTimestamp}
+                            </p>
+                          )}
+                        </div>
+                      </button>
+                    );
+                  })}
                 </div>
               </section>
             )}

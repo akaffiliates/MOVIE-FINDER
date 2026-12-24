@@ -34,6 +34,13 @@ interface FinderWorkbenchProps {
   initialFocusRef?: React.RefObject<HTMLInputElement | null>;
 }
 
+const QUICK_CLUES = [
+  { label: 'Bollywood rain train', text: 'Hindi romantic movie where a girl misses her train at the station and runs alongside it while the guy reaches out his hand.' },
+  { label: 'K-Drama red light game', text: 'Korean survival thriller series where contestants play red light green light in front of a giant mechanical doll.' },
+  { label: 'Anime rain bus stop', text: 'Japanese animated film scene where a young girl waits at a forest bus stop in the rain beside a giant fluffy spirit holding a leaf.' },
+  { label: 'Time loop beach battle', text: 'Sci-fi action movie where a soldier keeps waking up on the same day before an alien beach invasion and gets better each loop.' },
+];
+
 export function FinderWorkbench({
   mode,
   onModeChange,
@@ -98,7 +105,6 @@ export function FinderWorkbench({
     }
   }, []);
 
-  // Support Ctrl+V / Cmd+V screenshot paste anywhere on the window when not typing inside a text field
   useEffect(() => {
     const onPaste = (e: ClipboardEvent) => {
       const items = e.clipboardData?.items;
@@ -120,7 +126,6 @@ export function FinderWorkbench({
     return () => window.removeEventListener('paste', onPaste);
   }, [addFiles, onModeChange]);
 
-  // Debounced live social URL preview
   useEffect(() => {
     const trimmed = url.trim();
     if (mode !== 'url' || !trimmed || trimmed.length < 10 || !trimmed.includes('.')) {
@@ -152,7 +157,7 @@ export function FinderWorkbench({
       } finally {
         setIsPreviewLoading(false);
       }
-    }, 650);
+    }, 600);
 
     return () => clearTimeout(timer);
   }, [url, mode]);
@@ -234,21 +239,21 @@ export function FinderWorkbench({
   };
 
   return (
-    <div className="rounded-xl border border-white/[0.1] bg-[#131316] p-5 sm:p-6">
-      {/* Mode Switcher */}
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+    <div className="w-full min-w-0 overflow-hidden rounded-xl border border-white/[0.1] bg-[#131316] p-4 sm:p-6">
+      {/* Mode Switcher — strict 3-column grid so nothing ever overflows on mobile */}
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div
           role="tablist"
           aria-label="Identification method"
-          className="inline-flex w-full sm:w-auto items-center gap-1 rounded-lg bg-[#0A0A0B] p-1 border border-white/[0.06]"
+          className="grid w-full grid-cols-3 gap-1 rounded-lg border border-white/[0.06] bg-[#0A0A0B] p-1 sm:w-auto sm:inline-flex"
         >
           {(
             [
-              { id: 'url', label: 'Social URL', Icon: Link2 },
-              { id: 'upload', label: 'Upload Clip', Icon: Upload },
-              { id: 'describe', label: 'Describe', Icon: MessageSquareText },
+              { id: 'url', mobileLabel: 'URL', desktopLabel: 'Social URL', Icon: Link2 },
+              { id: 'upload', mobileLabel: 'Upload', desktopLabel: 'Upload Clip', Icon: Upload },
+              { id: 'describe', mobileLabel: 'Describe', desktopLabel: 'Describe', Icon: MessageSquareText },
             ] as const
-          ).map(({ id, label, Icon }) => {
+          ).map(({ id, mobileLabel, desktopLabel, Icon }) => {
             const active = mode === id;
             return (
               <button
@@ -260,14 +265,15 @@ export function FinderWorkbench({
                   setLocalError(null);
                   onModeChange(id);
                 }}
-                className={`flex flex-1 sm:flex-none items-center justify-center gap-1.5 rounded-md px-3 py-2 text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+                className={`min-w-0 flex items-center justify-center gap-1.5 rounded-md px-2 py-2.5 sm:px-3.5 sm:py-2 text-xs font-semibold whitespace-nowrap cursor-pointer transition-colors ${
                   active
                     ? 'bg-[#222228] text-[#F4F4F2]'
                     : 'text-[#9B9BA3] hover:text-[#F4F4F2]'
                 }`}
               >
                 <Icon className="h-3.5 w-3.5 shrink-0" />
-                <span>{label}</span>
+                <span className="sm:hidden truncate">{mobileLabel}</span>
+                <span className="hidden sm:inline">{desktopLabel}</span>
               </button>
             );
           })}
@@ -280,7 +286,7 @@ export function FinderWorkbench({
           <select
             value={region}
             onChange={(e) => onRegionChange(e.target.value)}
-            className="rounded-md border border-white/[0.1] bg-[#0A0A0B] px-2.5 py-1.5 text-xs font-medium text-[#F4F4F2] focus:border-[#F5A623] focus:outline-none cursor-pointer"
+            className="w-full sm:w-auto rounded-md border border-white/[0.1] bg-[#0A0A0B] px-2.5 py-2 sm:py-1.5 text-xs font-medium text-[#F4F4F2] focus:border-[#F5A623] focus:outline-none cursor-pointer"
           >
             {SUPPORTED_REGIONS.map((r) => (
               <option key={r} value={r}>
@@ -291,11 +297,11 @@ export function FinderWorkbench({
         </label>
       </div>
 
-      <form onSubmit={handleSubmit} className="mt-5 flex flex-col gap-4">
+      <form onSubmit={handleSubmit} className="mt-4 sm:mt-5 flex flex-col gap-3.5">
         {mode === 'url' && (
           <>
-            <div className="relative flex flex-col sm:flex-row gap-2">
-              <div className="relative flex-1">
+            <div className="flex flex-col sm:flex-row gap-2.5">
+              <div className="relative min-w-0 w-full sm:flex-1">
                 <Link2 className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#6C6C75]" />
                 <input
                   ref={initialFocusRef}
@@ -303,13 +309,13 @@ export function FinderWorkbench({
                   inputMode="url"
                   value={url}
                   onChange={(e) => setUrl(e.target.value)}
-                  placeholder="Paste TikTok, Reel, YouTube Short, or X link..."
-                  className="h-12 w-full rounded-lg border border-white/[0.12] bg-[#0A0A0B] pl-10 pr-24 text-sm text-[#F4F4F2] placeholder:text-[#6C6C75] focus:border-[#F5A623] focus:outline-none"
+                  placeholder="Paste clip URL (Reels, Shorts, TikTok)..."
+                  className="h-12 w-full rounded-lg border border-white/[0.12] bg-[#0A0A0B] pl-10 pr-20 text-sm text-[#F4F4F2] placeholder:text-[#6C6C75] focus:border-[#F5A623] focus:outline-none"
                 />
                 <button
                   type="button"
                   onClick={handlePasteFromClipboard}
-                  className="absolute right-2 top-1/2 -translate-y-1/2 inline-flex items-center gap-1 rounded-md px-2.5 py-1.5 text-xs font-medium text-[#F4F4F2] bg-white/[0.07] hover:bg-white/[0.12] whitespace-nowrap cursor-pointer transition-colors"
+                  className="absolute right-1.5 top-1/2 -translate-y-1/2 inline-flex items-center gap-1 rounded-md px-2.5 py-1.5 text-xs font-medium text-[#F4F4F2] bg-white/[0.08] hover:bg-white/[0.14] whitespace-nowrap cursor-pointer transition-colors"
                 >
                   <ClipboardPaste className="h-3.5 w-3.5" />
                   <span>Paste</span>
@@ -318,7 +324,7 @@ export function FinderWorkbench({
               <button
                 type="submit"
                 disabled={isSubmitting || isExtracting}
-                className="inline-flex h-12 items-center justify-center gap-2 rounded-lg bg-[#F5A623] px-6 text-sm font-semibold text-[#0A0A0B] hover:bg-[#FFB840] disabled:opacity-60 whitespace-nowrap shrink-0 cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F5A623] focus-visible:ring-offset-2 focus-visible:ring-offset-[#131316]"
+                className="inline-flex h-12 w-full sm:w-auto items-center justify-center gap-2 rounded-lg bg-[#F5A623] px-6 text-sm font-semibold text-[#0A0A0B] hover:bg-[#FFB840] disabled:opacity-60 whitespace-nowrap shrink-0 cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F5A623] focus-visible:ring-offset-2 focus-visible:ring-offset-[#131316]"
               >
                 {isSubmitting ? (
                   <Loader2 className="h-4 w-4 animate-spin" />
@@ -329,7 +335,6 @@ export function FinderWorkbench({
               </button>
             </div>
 
-            {/* Live link preview */}
             {isPreviewLoading && (
               <div className="flex items-center gap-2 text-xs text-[#9B9BA3]">
                 <Loader2 className="h-3.5 w-3.5 animate-spin text-[#F5A623]" />
@@ -344,15 +349,15 @@ export function FinderWorkbench({
                     src={previewMeta.thumbnailDataUrl}
                     alt={previewMeta.title || 'Clip thumbnail'}
                     referrerPolicy="no-referrer"
-                    className="h-16 w-28 shrink-0 rounded object-cover border border-white/[0.08]"
+                    className="h-16 w-24 sm:w-28 shrink-0 rounded object-cover border border-white/[0.08]"
                   />
                 ) : (
-                  <div className="flex h-16 w-20 shrink-0 items-center justify-center rounded border border-white/[0.08] bg-[#18181C] text-[#9B9BA3]">
+                  <div className="flex h-14 w-16 shrink-0 items-center justify-center rounded border border-white/[0.08] bg-[#18181C] text-[#9B9BA3]">
                     <Film className="h-5 w-5" />
                   </div>
                 )}
                 <div className="min-w-0 flex-1">
-                  <p className="text-xs text-[#9B9BA3]">
+                  <p className="text-xs text-[#9B9BA3] truncate">
                     {previewMeta.platform}
                     {previewMeta.author ? ` · ${previewMeta.author}` : ''}
                     {previewMeta.thumbnailFetched ? ' · Thumbnail ready' : ''}
@@ -370,21 +375,21 @@ export function FinderWorkbench({
               </div>
             )}
 
-            {/* Optional hint + attach screenshot shortcut for restricted links */}
-            <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+            {/* Optional hint + attach screenshot (fixed mobile vertical height!) */}
+            <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center">
               <input
                 type="text"
                 value={hint}
                 onChange={(e) => setHint(e.target.value)}
-                placeholder="Optional clue: caption text, spoken line, actor, or language"
-                className="h-10 flex-1 rounded-lg border border-white/[0.08] bg-[#0E0E11] px-3.5 text-xs text-[#F4F4F2] placeholder:text-[#6C6C75] focus:border-[#F5A623] focus:outline-none"
+                placeholder="Optional clue: caption, dialogue, or actor"
+                className="h-11 w-full sm:flex-1 rounded-lg border border-white/[0.08] bg-[#0E0E11] px-3.5 text-sm sm:text-xs text-[#F4F4F2] placeholder:text-[#6C6C75] focus:border-[#F5A623] focus:outline-none"
               />
               <button
                 type="button"
                 onClick={() => fileInputRef.current?.click()}
-                className="inline-flex h-10 items-center justify-center gap-1.5 rounded-lg border border-white/[0.1] bg-transparent px-3.5 text-xs font-medium text-[#9B9BA3] hover:text-[#F4F4F2] hover:border-white/[0.2] whitespace-nowrap shrink-0 cursor-pointer transition-colors"
+                className="inline-flex h-11 w-full sm:w-auto items-center justify-center gap-1.5 rounded-lg border border-white/[0.1] bg-transparent px-4 text-xs font-medium text-[#C8C8CE] hover:text-[#F4F4F2] hover:border-white/[0.25] whitespace-nowrap shrink-0 cursor-pointer transition-colors"
               >
-                <ImagePlus className="h-3.5 w-3.5" />
+                <ImagePlus className="h-3.5 w-3.5 shrink-0" />
                 <span>{frames.length > 0 ? `${frames.length} frame added` : 'Add screenshot'}</span>
               </button>
             </div>
@@ -413,7 +418,7 @@ export function FinderWorkbench({
                   fileInputRef.current?.click();
                 }
               }}
-              className={`flex flex-col items-center justify-center gap-2 rounded-lg border border-dashed px-6 py-8 text-center cursor-pointer transition-colors ${
+              className={`flex flex-col items-center justify-center gap-2 rounded-lg border border-dashed px-4 py-8 text-center cursor-pointer transition-colors ${
                 isDragging
                   ? 'border-[#F5A623] bg-[#F5A623]/[0.06]'
                   : 'border-white/[0.16] bg-[#0A0A0B] hover:border-white/[0.3]'
@@ -428,10 +433,10 @@ export function FinderWorkbench({
                 <>
                   <Upload className="h-6 w-6 text-[#F5A623]" />
                   <p className="text-sm font-medium text-[#F4F4F2]">
-                    Drop a video clip or screenshot here
+                    Tap or drop a video clip or screenshot
                   </p>
                   <p className="text-xs text-[#9B9BA3]">
-                    MP4, WebM, MOV, JPG, PNG, WebP · Or press Ctrl+V to paste a screenshot
+                    MP4, WebM, MOV, JPG, PNG, WebP · Ctrl+V paste supported
                   </p>
                 </>
               )}
@@ -449,7 +454,7 @@ export function FinderWorkbench({
                       setFrames([]);
                       setVideoDurationLabel(null);
                     }}
-                    className="inline-flex items-center gap-1 text-[#9B9BA3] hover:text-[#F4F4F2] whitespace-nowrap cursor-pointer"
+                    className="inline-flex items-center gap-1 text-[#9B9BA3] hover:text-[#F4F4F2] whitespace-nowrap cursor-pointer shrink-0 ml-2"
                   >
                     <Trash2 className="h-3.5 w-3.5" />
                     <span>Clear</span>
@@ -478,7 +483,7 @@ export function FinderWorkbench({
                           e.stopPropagation();
                           setFrames((prev) => prev.filter((item) => item.id !== frame.id));
                         }}
-                        className="absolute right-1 top-1 hidden group-hover:flex h-5 w-5 items-center justify-center rounded bg-black/80 text-[#F4F4F2] cursor-pointer"
+                        className="absolute right-1 top-1 flex h-5 w-5 items-center justify-center rounded bg-black/80 text-[#F4F4F2] sm:hidden sm:group-hover:flex cursor-pointer"
                       >
                         ×
                       </button>
@@ -488,18 +493,18 @@ export function FinderWorkbench({
               </div>
             )}
 
-            <div className="flex flex-col gap-2 sm:flex-row">
+            <div className="flex flex-col gap-2.5 sm:flex-row">
               <input
                 type="text"
                 value={hint}
                 onChange={(e) => setHint(e.target.value)}
-                placeholder="Optional hint: language, actor, or spoken dialogue"
-                className="h-11 flex-1 rounded-lg border border-white/[0.08] bg-[#0E0E11] px-3.5 text-sm text-[#F4F4F2] placeholder:text-[#6C6C75] focus:border-[#F5A623] focus:outline-none"
+                placeholder="Optional hint: language, actor, or dialogue"
+                className="h-11 w-full sm:flex-1 rounded-lg border border-white/[0.08] bg-[#0E0E11] px-3.5 text-sm text-[#F4F4F2] placeholder:text-[#6C6C75] focus:border-[#F5A623] focus:outline-none"
               />
               <button
                 type="submit"
                 disabled={isSubmitting || isExtracting}
-                className="inline-flex h-11 items-center justify-center gap-2 rounded-lg bg-[#F5A623] px-6 text-sm font-semibold text-[#0A0A0B] hover:bg-[#FFB840] disabled:opacity-60 whitespace-nowrap shrink-0 cursor-pointer transition-colors"
+                className="inline-flex h-11 w-full sm:w-auto items-center justify-center gap-2 rounded-lg bg-[#F5A623] px-6 text-sm font-semibold text-[#0A0A0B] hover:bg-[#FFB840] disabled:opacity-60 whitespace-nowrap shrink-0 cursor-pointer transition-colors"
               >
                 {isSubmitting ? (
                   <Loader2 className="h-4 w-4 animate-spin" />
@@ -518,14 +523,26 @@ export function FinderWorkbench({
               rows={3}
               value={description}
               onChange={(e) => setDescription(e.target.value)}
-              placeholder="Describe the scene, a famous line of dialogue, the setting, or the actors (works for Hollywood, Bollywood, K-Drama, Anime, and TV shows)..."
+              placeholder="Describe the scene, dialogue, setting, or actor (Hollywood, Bollywood, K-Drama, Anime, TV shows)..."
               className="w-full resize-none rounded-lg border border-white/[0.12] bg-[#0A0A0B] px-4 py-3 text-sm leading-relaxed text-[#F4F4F2] placeholder:text-[#6C6C75] focus:border-[#F5A623] focus:outline-none"
             />
+            <div className="flex flex-wrap gap-1.5">
+              {QUICK_CLUES.map((clue) => (
+                <button
+                  key={clue.label}
+                  type="button"
+                  onClick={() => setDescription(clue.text)}
+                  className="rounded-md border border-white/[0.08] bg-[#0E0E11] px-2.5 py-1.5 text-[11px] font-medium text-[#9B9BA3] hover:border-[#F5A623]/40 hover:text-[#F4F4F2] cursor-pointer transition-colors"
+                >
+                  {clue.label}
+                </button>
+              ))}
+            </div>
             <div className="flex justify-end">
               <button
                 type="submit"
                 disabled={isSubmitting}
-                className="inline-flex h-11 items-center justify-center gap-2 rounded-lg bg-[#F5A623] px-6 text-sm font-semibold text-[#0A0A0B] hover:bg-[#FFB840] disabled:opacity-60 whitespace-nowrap shrink-0 cursor-pointer transition-colors"
+                className="inline-flex h-11 w-full sm:w-auto items-center justify-center gap-2 rounded-lg bg-[#F5A623] px-6 text-sm font-semibold text-[#0A0A0B] hover:bg-[#FFB840] disabled:opacity-60 whitespace-nowrap shrink-0 cursor-pointer transition-colors"
               >
                 {isSubmitting ? (
                   <Loader2 className="h-4 w-4 animate-spin" />
@@ -563,8 +580,8 @@ export function FinderWorkbench({
         )}
       </form>
 
-      <p className="mt-4 text-xs text-[#6C6C75]">
-        Works with TikTok · Instagram Reels · YouTube Shorts · X · Facebook · Reddit · Vimeo · No login required
+      <p className="mt-4 text-xs leading-relaxed text-[#6C6C75]">
+        TikTok · Instagram Reels · YouTube Shorts · X · Facebook · Reddit · Vimeo · Real poster &amp; streaming lookup
       </p>
     </div>
   );

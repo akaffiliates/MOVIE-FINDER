@@ -35,6 +35,44 @@ function getAiClient(): GoogleGenAI {
   });
 }
 
+const NOT_VERIFIED_NOTE = 'Live web search was unavailable, so this answer was not verified online.';
+
+// Tried in order when a model is overloaded, rate limited or too slow.
+const MODELS = [GEMINI_MODEL, 'gemini-3.5-flash-lite', 'gemini-3.1-flash-lite'];
+const MODEL_TIMEOUT_MS = 20_000;
+
+type InteractionParams = Record<string, unknown> & { tools?: unknown[] };
+
+// Google Search grounding has its own quota. When it is used up (429), answer
+// without web tools instead of failing the whole request.
+async function createInteraction(ai: GoogleGenAI, params: InteractionParams) {
+  let useTools = Boolean(params.tools);
+  let lastError: unknown;
+  for (const model of MODELS) {
+    for (;;) {
+      const { tools, ...rest } = params;
+      const body = { ...rest, ...(useTools ? { tools } : {}), model, stream: false };
+      try {
+        const interaction = await ai.interactions.create(
+          body as unknown as Parameters<GoogleGenAI['interactions']['create']>[0] & { stream: false },
+          { maxRetries: 0, timeout: MODEL_TIMEOUT_MS }
+        );
+        return { interaction, grounded: useTools };
+      } catch (err) {
+        lastError = err;
+        const { status, name } = err as { status?: number; name?: string };
+        if (status === 429 && useTools) {
+          useTools = false;
+          continue;
+        }
+        if (status === 429 || (status && status >= 500) || name === 'APIConnectionTimeoutError') break;
+        throw err;
+      }
+    }
+  }
+  throw lastError;
+}
+
 function isSafeHttpUrl(url: string): boolean {
   try {
     const parsed = new URL(url);
@@ -326,8 +364,7 @@ Strict Honesty & Accuracy Rules:
     tools.push({ type: 'url_context' });
   }
 
-  const pass1 = await ai.interactions.create({
-    model: GEMINI_MODEL,
+  const { interaction: pass1, grounded } = await createInteraction(ai, {
     system_instruction: pass1System,
     input: inputBlocks,
     tools,
@@ -341,8 +378,7 @@ Strict Honesty & Accuracy Rules:
     throw new Error('Could not generate an identification report. Please try again with a screenshot or description.');
   }
 
-  const pass2 = await ai.interactions.create({
-    model: GEMINI_MODEL,
+  const { interaction: pass2 } = await createInteraction(ai, {
     system_instruction: `Extract the exact movie/show identification findings from the provided research report into the requested JSON schema. Stay strictly faithful to the report—do NOT invent facts or override a "needs_clues" verdict. Use empty strings for unavailable optional fields. Ensure confidence is an integer between 0 and 100.`,
     input: `Original request context:\n${contextLines.join('\n')}\n\nVerified research report:\n${researchReport}`,
     generation_config: { thinking_level: 'low' },
@@ -435,9 +471,11 @@ Strict Honesty & Accuracy Rules:
         }))
     : [];
 
-  const accessWarning =
-    (typeof parsed.accessWarning === 'string' && parsed.accessWarning.trim()) ||
+  const modelWarning = typeof parsed.accessWarning === 'string' ? parsed.accessWarning.trim() : '';
+  const clipWarning =
+    (!/^(none|n\/a|no\b)/i.test(modelWarning) && modelWarning) ||
     (!clipMeta?.metadataAccessible && clipMeta?.accessNote ? clipMeta.accessNote : undefined);
+  const accessWarning = [grounded ? undefined : NOT_VERIFIED_NOTE, clipWarning].filter(Boolean).join(' ') || undefined;
 
   const rating =
     (typeof parsed.rating === 'string' && parsed.rating.trim()) || posterMatch.verifiedRating || undefined;
@@ -544,8 +582,7 @@ export async function answerSceneQuestion(params: {
     throw err;
   }
 
-  const interaction = await ai.interactions.create({
-    model: GEMINI_MODEL,
+  const { interaction, grounded } = await createInteraction(ai, {
     system_instruction:
       'You are CineTrace, a concise and knowledgeable film expert. Answer the viewer’s question about this movie/show/scene clearly in 2–4 sentences (avoid unrequested ending spoilers). Verify facts like songs, filming locations, actors, or sequels using Google Search.',
     input: `Title: ${title}${year ? ` (${year})` : ''}\nScene context: ${sceneContext || 'General'}\nViewer question: ${question}`,
@@ -554,7 +591,9 @@ export async function answerSceneQuestion(params: {
   });
 
   return {
-    answer: interaction.output_text?.trim() || 'I could not verify an answer for that question right now.',
+    answer: interaction.output_text?.trim()
+      ? `${interaction.output_text.trim()}${grounded ? '' : ` (${NOT_VERIFIED_NOTE})`}`
+      : 'I could not verify an answer for that question right now.',
     sources: extractUrlCitations(interaction.steps),
   };
 }

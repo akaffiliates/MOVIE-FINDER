@@ -471,8 +471,9 @@ Strict Honesty & Accuracy Rules:
         }))
     : [];
 
+  const modelWarning = typeof parsed.accessWarning === 'string' ? parsed.accessWarning.trim() : '';
   const clipWarning =
-    (typeof parsed.accessWarning === 'string' && parsed.accessWarning.trim()) ||
+    (!/^(none|n\/a|no\b)/i.test(modelWarning) && modelWarning) ||
     (!clipMeta?.metadataAccessible && clipMeta?.accessNote ? clipMeta.accessNote : undefined);
   const accessWarning = [grounded ? undefined : NOT_VERIFIED_NOTE, clipWarning].filter(Boolean).join(' ') || undefined;
 

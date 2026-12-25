@@ -247,10 +247,15 @@ async function startServer(): Promise<void> {
       express.static(distDir, {
         maxAge: '1h',
         dotfiles: 'deny',
+        // HTML points at hashed asset files, so it must be revalidated to pick up new deploys.
+        setHeaders: (res, filePath) => {
+          if (filePath.endsWith('.html')) res.setHeader('Cache-Control', 'no-cache');
+        },
       })
     );
     app.get('*', (_req, res) => {
-      res.sendFile(path.join(distDir, 'index.html'));
+      res.set('Cache-Control', 'no-cache');
+      res.sendFile(path.join(distDir, 'index.html'), { cacheControl: false });
     });
   }
 

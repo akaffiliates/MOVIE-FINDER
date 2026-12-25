@@ -1,4 +1,4 @@
-import { Menu, X } from 'lucide-react';
+import { Clapperboard, Menu, X } from 'lucide-react';
 import { useState } from 'react';
 
 interface HeaderProps {
@@ -24,27 +24,30 @@ export function Header({
   };
 
   return (
-    <header className="sticky top-0 z-40 border-b border-white/[0.08] bg-[#0A0A0B]/90 backdrop-blur-md">
-      <div className="mx-auto flex h-16 max-w-[1280px] items-center justify-between gap-8 px-6">
-        {/* Zone 1: Single-line brand wordmark */}
+    <header className="ct-header sticky top-0 z-40 border-b border-line">
+      <div className="mx-auto flex h-16 max-w-[1280px] items-center justify-between gap-8 px-4 sm:px-6">
+        {/* Zone 1: Brand mark */}
         <button
           type="button"
           onClick={() => handleLink(onNavigateHome)}
-          className="font-display text-xl font-bold tracking-tight text-[#F4F4F2] whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F5A623] rounded-sm"
+          className="inline-flex items-center gap-2.5 font-display text-xl font-bold tracking-tight text-ink whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 rounded-md"
         >
-          CineTrace
+          <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-gradient-to-br from-amber-400 via-amber-500 to-orange-500 text-white shadow-sm">
+            <Clapperboard className="h-4 w-4" />
+          </span>
+          <span>CineTrace</span>
         </button>
 
         {/* Zone 2: Clean single-line text nav links */}
         <nav
           aria-label="Primary navigation"
-          className="hidden md:flex items-center gap-7 text-sm font-medium text-[#9B9BA3]"
+          className="hidden md:flex items-center gap-7 text-sm font-medium text-ink-muted"
         >
           <button
             type="button"
             onClick={onNavigateHome}
-            className={`whitespace-nowrap shrink-0 cursor-pointer transition-colors hover:text-[#F4F4F2] ${
-              activeView === 'home' ? 'text-[#F4F4F2]' : ''
+            className={`whitespace-nowrap shrink-0 cursor-pointer transition-colors hover:text-accent ${
+              activeView === 'home' ? 'text-ink font-semibold' : ''
             }`}
           >
             Identify
@@ -52,21 +55,21 @@ export function Header({
           <button
             type="button"
             onClick={() => onScrollToSection('examples')}
-            className="whitespace-nowrap shrink-0 cursor-pointer transition-colors hover:text-[#F4F4F2]"
+            className="whitespace-nowrap shrink-0 cursor-pointer transition-colors hover:text-accent"
           >
             Examples
           </button>
           <button
             type="button"
             onClick={() => onScrollToSection('how-it-works')}
-            className="whitespace-nowrap shrink-0 cursor-pointer transition-colors hover:text-[#F4F4F2]"
+            className="whitespace-nowrap shrink-0 cursor-pointer transition-colors hover:text-accent"
           >
             How It Works
           </button>
           <button
             type="button"
             onClick={() => onScrollToSection('platforms')}
-            className="whitespace-nowrap shrink-0 cursor-pointer transition-colors hover:text-[#F4F4F2]"
+            className="whitespace-nowrap shrink-0 cursor-pointer transition-colors hover:text-accent"
           >
             Platforms
           </button>
@@ -77,10 +80,10 @@ export function Header({
           <button
             type="button"
             onClick={() => handleLink(onNavigateLibrary)}
-            className={`hidden sm:inline-flex items-center justify-center rounded-md px-4 py-2 text-sm font-semibold whitespace-nowrap shrink-0 cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F5A623] ${
+            className={`hidden sm:inline-flex items-center justify-center rounded-lg px-4 py-2 text-sm font-semibold whitespace-nowrap shrink-0 cursor-pointer transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 ${
               activeView === 'library'
-                ? 'bg-[#F5A623] text-[#0A0A0B]'
-                : 'bg-[#F4F4F2] text-[#0A0A0B] hover:bg-[#F5A623]'
+                ? 'ct-btn-amber'
+                : 'border border-line-strong bg-surface text-ink shadow-sm hover:border-amber-400 hover:text-accent'
             }`}
           >
             {savedCount > 0 ? `Library (${savedCount})` : 'Library'}
@@ -90,7 +93,7 @@ export function Header({
             type="button"
             onClick={() => setMobileOpen((prev) => !prev)}
             aria-label={mobileOpen ? 'Close menu' : 'Open menu'}
-            className="inline-flex md:hidden items-center justify-center rounded-md p-2 text-[#F4F4F2] hover:bg-white/[0.06] cursor-pointer"
+            className="inline-flex md:hidden items-center justify-center rounded-lg border border-line bg-surface p-2 text-ink shadow-sm hover:bg-surface-soft cursor-pointer"
           >
             {mobileOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
           </button>
@@ -98,40 +101,40 @@ export function Header({
       </div>
 
       {mobileOpen && (
-        <div className="md:hidden border-t border-white/[0.08] bg-[#101012] px-6 py-4">
-          <div className="flex flex-col gap-3 text-sm font-medium text-[#9B9BA3]">
+        <div className="md:hidden border-t border-line bg-surface px-4 py-4 shadow-lg">
+          <div className="flex flex-col gap-2 text-sm font-medium text-ink-muted">
             <button
               type="button"
               onClick={() => handleLink(onNavigateHome)}
-              className="py-2 text-left text-[#F4F4F2] whitespace-nowrap cursor-pointer"
+              className="rounded-lg px-3 py-2 text-left font-semibold text-ink hover:bg-surface-soft cursor-pointer"
             >
               Identify
             </button>
             <button
               type="button"
               onClick={() => handleLink(() => onScrollToSection('examples'))}
-              className="py-2 text-left hover:text-[#F4F4F2] whitespace-nowrap cursor-pointer"
+              className="rounded-lg px-3 py-2 text-left hover:bg-surface-soft hover:text-ink cursor-pointer"
             >
               Examples
             </button>
             <button
               type="button"
               onClick={() => handleLink(() => onScrollToSection('how-it-works'))}
-              className="py-2 text-left hover:text-[#F4F4F2] whitespace-nowrap cursor-pointer"
+              className="rounded-lg px-3 py-2 text-left hover:bg-surface-soft hover:text-ink cursor-pointer"
             >
               How It Works
             </button>
             <button
               type="button"
               onClick={() => handleLink(() => onScrollToSection('platforms'))}
-              className="py-2 text-left hover:text-[#F4F4F2] whitespace-nowrap cursor-pointer"
+              className="rounded-lg px-3 py-2 text-left hover:bg-surface-soft hover:text-ink cursor-pointer"
             >
               Platforms
             </button>
             <button
               type="button"
               onClick={() => handleLink(onNavigateLibrary)}
-              className="mt-1 inline-flex w-full items-center justify-center rounded-md bg-[#F5A623] px-4 py-2.5 text-sm font-semibold text-[#0A0A0B] whitespace-nowrap cursor-pointer"
+              className="ct-btn-amber mt-2 inline-flex w-full items-center justify-center rounded-lg px-4 py-2.5 text-sm font-semibold whitespace-nowrap cursor-pointer"
             >
               {savedCount > 0 ? `Open Library (${savedCount})` : 'Open Library'}
             </button>

@@ -6,7 +6,6 @@ import {
   ImagePlus,
   Link2,
   Loader2,
-  MessageSquareText,
   Search,
   Trash2,
   Upload,
@@ -17,10 +16,12 @@ import {
   type ClipPreviewMeta,
   type IdentifyRequest,
   type InputMode,
+  type VideoPayload,
 } from '../types.ts';
 import {
   compressImageFile,
   extractVideoKeyframes,
+  fileToVideoPayload,
   type ExtractedFrame,
 } from '../utils/frameExtractor.ts';
 
@@ -34,13 +35,6 @@ interface FinderWorkbenchProps {
   initialFocusRef?: React.RefObject<HTMLInputElement | null>;
 }
 
-const QUICK_CLUES = [
-  { label: 'Bollywood rain train', text: 'Hindi romantic movie where a girl misses her train at the station and runs alongside it while the guy reaches out his hand.' },
-  { label: 'K-Drama red light game', text: 'Korean survival thriller series where contestants play red light green light in front of a giant mechanical doll.' },
-  { label: 'Anime rain bus stop', text: 'Japanese animated film scene where a young girl waits at a forest bus stop in the rain beside a giant fluffy spirit holding a leaf.' },
-  { label: 'Time loop beach battle', text: 'Sci-fi action movie where a soldier keeps waking up on the same day before an alien beach invasion and gets better each loop.' },
-];
-
 export function FinderWorkbench({
   mode,
   onModeChange,
@@ -52,8 +46,8 @@ export function FinderWorkbench({
 }: FinderWorkbenchProps) {
   const [url, setUrl] = useState('');
   const [hint, setHint] = useState('');
-  const [description, setDescription] = useState('');
   const [frames, setFrames] = useState<ExtractedFrame[]>([]);
+  const [videoPayload, setVideoPayload] = useState<VideoPayload | null>(null);
   const [previewMeta, setPreviewMeta] = useState<ClipPreviewMeta | null>(null);
   const [isPreviewLoading, setIsPreviewLoading] = useState(false);
   const [isExtracting, setIsExtracting] = useState(false);
@@ -76,12 +70,18 @@ export function FinderWorkbench({
         if (videoFile.size > 200 * 1024 * 1024) {
           throw new Error('Please choose a video clip smaller than 200 MB.');
         }
-        const { frames: extracted, durationSeconds } = await extractVideoKeyframes(videoFile, 5);
+        const [{ frames: extracted, durationSeconds }, inlineVideo] = await Promise.all([
+          extractVideoKeyframes(videoFile),
+          fileToVideoPayload(videoFile),
+        ]);
         setFrames(extracted);
+        setVideoPayload(inlineVideo ? { ...inlineVideo, durationSeconds } : null);
         const mins = Math.floor(durationSeconds / 60);
         const secs = Math.floor(durationSeconds % 60);
         setVideoDurationLabel(
-          `${videoFile.name} · ${mins}:${String(secs).padStart(2, '0')} · ${extracted.length} frames extracted`
+          `${videoFile.name} · ${mins}:${String(secs).padStart(2, '0')} · ${extracted.length} frames${
+            inlineVideo ? ' + audio/video' : ''
+          }`
         );
         return;
       }
@@ -92,12 +92,13 @@ export function FinderWorkbench({
       }
 
       const compressed: ExtractedFrame[] = [];
-      for (const img of imageFiles.slice(0, 6)) {
+      for (const img of imageFiles.slice(0, 15)) {
         const out = await compressImageFile(img, 'Screenshot');
         compressed.push(out);
       }
+      setVideoPayload(null);
       setVideoDurationLabel(null);
-      setFrames((prev) => [...prev, ...compressed].slice(0, 6));
+      setFrames((prev) => [...prev, ...compressed].slice(0, 15));
     } catch (err) {
       setLocalError(err instanceof Error ? err.message : 'Could not read that file.');
     } finally {
@@ -157,7 +158,7 @@ export function FinderWorkbench({
       } finally {
         setIsPreviewLoading(false);
       }
-    }, 600);
+    }, 550);
 
     return () => clearTimeout(timer);
   }, [url, mode]);
@@ -180,10 +181,21 @@ export function FinderWorkbench({
     e.preventDefault();
     setLocalError(null);
 
+    const buildPayloads = () => {
+      const out = frames.map((f) => f.payload);
+      // When 1–2 screenshots are uploaded, attach zoomed face/center/subtitle crops (up to 5+ views)
+      if (frames.length <= 2 && !videoPayload) {
+        for (const f of frames) {
+          if (f.extraPayloads?.length) out.push(...f.extraPayloads);
+        }
+      }
+      return out.slice(0, 18);
+    };
+
     if (mode === 'url') {
       const trimmed = url.trim();
       if (!trimmed) {
-        setLocalError('Paste a TikTok, Instagram Reel, YouTube Shorts, X, or video URL.');
+        setLocalError('Paste a YouTube, MP4, Reels, TikTok, Facebook, or X video URL.');
         return;
       }
       const previewImages = previewMeta?.thumbnailDataUrl
@@ -196,7 +208,7 @@ export function FinderWorkbench({
           url: trimmed,
           hint: hint.trim() || undefined,
           region,
-          frames: frames.map((f) => f.payload),
+          frames: buildPayloads(),
         },
         previewImages,
         previewMeta?.title || trimmed
@@ -204,56 +216,41 @@ export function FinderWorkbench({
       return;
     }
 
-    if (mode === 'upload') {
-      if (frames.length === 0) {
-        setLocalError('Upload a short video clip or paste/drop at least one screenshot.');
-        return;
-      }
-      onSubmit(
-        {
-          mode: 'upload',
-          hint: hint.trim() || undefined,
-          region,
-          frames: frames.map((f) => f.payload),
-        },
-        frames.map((f) => f.previewUrl),
-        videoDurationLabel || `${frames.length} screenshot${frames.length > 1 ? 's' : ''}`
-      );
-      return;
-    }
-
-    const trimmedDesc = description.trim();
-    if (trimmedDesc.length < 8) {
-      setLocalError('Describe the scene, dialogue, actor, or plot moment in a few words.');
+    if (frames.length === 0) {
+      setLocalError('Upload a screenshot or short video clip (MP4, WebM, MOV, JPG, PNG, WebP).');
       return;
     }
     onSubmit(
       {
-        mode: 'describe',
-        description: trimmedDesc,
+        mode: 'upload',
+        hint: hint.trim() || undefined,
         region,
+        frames: buildPayloads(),
+        video: videoPayload || undefined,
       },
-      [],
-      trimmedDesc
+      frames.slice(0, 6).map((f) => f.previewUrl),
+      videoDurationLabel ||
+        `${frames.length} screenshot${frames.length > 1 ? 's' : ''} (${
+          frames.length <= 2 ? '5-view deep scan' : 'multi-frame scan'
+        })`
     );
   };
 
   return (
-    <div className="w-full min-w-0 overflow-hidden rounded-xl border border-white/[0.1] bg-[#131316] p-4 sm:p-6">
-      {/* Mode Switcher — strict 3-column grid so nothing ever overflows on mobile */}
+    <div className="ct-card w-full min-w-0 overflow-hidden rounded-2xl p-4 sm:p-6">
+      {/* Mode Switcher — ONLY URL and Screenshot/Clip */}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div
           role="tablist"
           aria-label="Identification method"
-          className="grid w-full grid-cols-3 gap-1 rounded-lg border border-white/[0.06] bg-[#0A0A0B] p-1 sm:w-auto sm:inline-flex"
+          className="grid w-full grid-cols-2 gap-1.5 rounded-xl border border-line bg-surface-soft p-1 sm:w-auto sm:inline-flex"
         >
           {(
             [
-              { id: 'url', mobileLabel: 'URL', desktopLabel: 'Social URL', Icon: Link2 },
-              { id: 'upload', mobileLabel: 'Upload', desktopLabel: 'Upload Clip', Icon: Upload },
-              { id: 'describe', mobileLabel: 'Describe', desktopLabel: 'Describe', Icon: MessageSquareText },
+              { id: 'url', label: 'Video URL', Icon: Link2 },
+              { id: 'upload', label: 'Screenshot / Clip', Icon: Upload },
             ] as const
-          ).map(({ id, mobileLabel, desktopLabel, Icon }) => {
+          ).map(({ id, label, Icon }) => {
             const active = mode === id;
             return (
               <button
@@ -265,28 +262,27 @@ export function FinderWorkbench({
                   setLocalError(null);
                   onModeChange(id);
                 }}
-                className={`min-w-0 flex items-center justify-center gap-1.5 rounded-md px-2 py-2.5 sm:px-3.5 sm:py-2 text-xs font-semibold whitespace-nowrap cursor-pointer transition-colors ${
+                className={`min-w-0 flex items-center justify-center gap-2 rounded-lg px-3.5 py-2.5 sm:py-2 text-xs sm:text-sm font-semibold whitespace-nowrap cursor-pointer transition-all ${
                   active
-                    ? 'bg-[#222228] text-[#F4F4F2]'
-                    : 'text-[#9B9BA3] hover:text-[#F4F4F2]'
+                    ? 'bg-gradient-to-r from-amber-400 via-amber-500 to-orange-500 text-white shadow-sm'
+                    : 'text-ink-muted hover:text-ink'
                 }`}
               >
-                <Icon className="h-3.5 w-3.5 shrink-0" />
-                <span className="sm:hidden truncate">{mobileLabel}</span>
-                <span className="hidden sm:inline">{desktopLabel}</span>
+                <Icon className="h-4 w-4 shrink-0" />
+                <span className="truncate">{label}</span>
               </button>
             );
           })}
         </div>
 
         {/* Region selector */}
-        <label className="flex items-center gap-2 text-xs text-[#9B9BA3] shrink-0">
-          <Globe className="h-3.5 w-3.5 shrink-0 text-[#9B9BA3]" />
+        <label className="flex items-center gap-2 text-xs text-ink-muted shrink-0">
+          <Globe className="h-3.5 w-3.5 shrink-0 text-verified" />
           <span className="sr-only">Streaming region</span>
           <select
             value={region}
             onChange={(e) => onRegionChange(e.target.value)}
-            className="w-full sm:w-auto rounded-md border border-white/[0.1] bg-[#0A0A0B] px-2.5 py-2 sm:py-1.5 text-xs font-medium text-[#F4F4F2] focus:border-[#F5A623] focus:outline-none cursor-pointer"
+            className="w-full sm:w-auto rounded-lg border border-line bg-surface-soft px-3 py-2 sm:py-1.5 text-xs font-semibold text-ink focus:border-amber-500 focus:outline-none cursor-pointer"
           >
             {SUPPORTED_REGIONS.map((r) => (
               <option key={r} value={r}>
@@ -297,25 +293,25 @@ export function FinderWorkbench({
         </label>
       </div>
 
-      <form onSubmit={handleSubmit} className="mt-4 sm:mt-5 flex flex-col gap-3.5">
+      <form onSubmit={handleSubmit} className="mt-5 flex flex-col gap-3.5">
         {mode === 'url' && (
           <>
             <div className="flex flex-col sm:flex-row gap-2.5">
               <div className="relative min-w-0 w-full sm:flex-1">
-                <Link2 className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#6C6C75]" />
+                <Link2 className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-soft" />
                 <input
                   ref={initialFocusRef}
                   type="text"
                   inputMode="url"
                   value={url}
                   onChange={(e) => setUrl(e.target.value)}
-                  placeholder="Paste clip URL (Reels, Shorts, TikTok)..."
-                  className="h-12 w-full rounded-lg border border-white/[0.12] bg-[#0A0A0B] pl-10 pr-20 text-sm text-[#F4F4F2] placeholder:text-[#6C6C75] focus:border-[#F5A623] focus:outline-none"
+                  placeholder="Paste YouTube, MP4, Reels, TikTok, or FB link..."
+                  className="h-12 w-full rounded-xl border border-line-strong bg-surface-soft pl-10 pr-20 text-sm text-ink placeholder:text-ink-soft focus:border-amber-500 focus:bg-surface focus:outline-none transition-colors"
                 />
                 <button
                   type="button"
                   onClick={handlePasteFromClipboard}
-                  className="absolute right-1.5 top-1/2 -translate-y-1/2 inline-flex items-center gap-1 rounded-md px-2.5 py-1.5 text-xs font-medium text-[#F4F4F2] bg-white/[0.08] hover:bg-white/[0.14] whitespace-nowrap cursor-pointer transition-colors"
+                  className="absolute right-1.5 top-1/2 -translate-y-1/2 inline-flex items-center gap-1 rounded-lg border border-line bg-surface px-2.5 py-1.5 text-xs font-semibold text-ink shadow-sm hover:border-amber-400 hover:text-accent whitespace-nowrap cursor-pointer transition-colors"
                 >
                   <ClipboardPaste className="h-3.5 w-3.5" />
                   <span>Paste</span>
@@ -324,50 +320,55 @@ export function FinderWorkbench({
               <button
                 type="submit"
                 disabled={isSubmitting || isExtracting}
-                className="inline-flex h-12 w-full sm:w-auto items-center justify-center gap-2 rounded-lg bg-[#F5A623] px-6 text-sm font-semibold text-[#0A0A0B] hover:bg-[#FFB840] disabled:opacity-60 whitespace-nowrap shrink-0 cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F5A623] focus-visible:ring-offset-2 focus-visible:ring-offset-[#131316]"
+                className="ct-btn-amber inline-flex h-12 w-full sm:w-auto items-center justify-center gap-2 rounded-xl px-6 text-sm font-semibold whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 focus-visible:ring-offset-2"
               >
                 {isSubmitting ? (
                   <Loader2 className="h-4 w-4 animate-spin" />
                 ) : (
                   <Search className="h-4 w-4" />
                 )}
-                <span>Identify Clip</span>
+                <span>Identify Movie</span>
               </button>
             </div>
 
             {isPreviewLoading && (
-              <div className="flex items-center gap-2 text-xs text-[#9B9BA3]">
-                <Loader2 className="h-3.5 w-3.5 animate-spin text-[#F5A623]" />
-                <span>Checking link preview...</span>
+              <div className="flex items-center gap-2 text-xs text-ink-muted">
+                <Loader2 className="h-3.5 w-3.5 animate-spin text-accent" />
+                <span>Checking video link...</span>
               </div>
             )}
 
             {previewMeta && !isPreviewLoading && (
-              <div className="flex items-start gap-3 rounded-lg border border-white/[0.08] bg-[#0E0E11] p-3">
+              <div className="flex items-start gap-3 rounded-xl border border-line bg-surface-soft p-3">
                 {previewMeta.thumbnailDataUrl ? (
                   <img
                     src={previewMeta.thumbnailDataUrl}
                     alt={previewMeta.title || 'Clip thumbnail'}
                     referrerPolicy="no-referrer"
-                    className="h-16 w-24 sm:w-28 shrink-0 rounded object-cover border border-white/[0.08]"
+                    className="h-16 w-24 sm:w-28 shrink-0 rounded-lg object-cover border border-line shadow-sm"
                   />
                 ) : (
-                  <div className="flex h-14 w-16 shrink-0 items-center justify-center rounded border border-white/[0.08] bg-[#18181C] text-[#9B9BA3]">
+                  <div className="flex h-14 w-16 shrink-0 items-center justify-center rounded-lg border border-line bg-surface text-accent">
                     <Film className="h-5 w-5" />
                   </div>
                 )}
                 <div className="min-w-0 flex-1">
-                  <p className="text-xs text-[#9B9BA3] truncate">
-                    {previewMeta.platform}
+                  <p className="text-xs font-medium text-ink-muted truncate">
+                    <span>{previewMeta.platform}</span>
                     {previewMeta.author ? ` · ${previewMeta.author}` : ''}
-                    {previewMeta.thumbnailFetched ? ' · Thumbnail ready' : ''}
+                    {previewMeta.supportsDirectVideoAnalysis && (
+                      <span className="font-semibold text-verified"> · Full video &amp; audio ready</span>
+                    )}
+                    {!previewMeta.supportsDirectVideoAnalysis && previewMeta.thumbnailFetched && (
+                      <span className="font-semibold text-accent"> · Thumbnail &amp; metadata only</span>
+                    )}
                   </p>
                   {previewMeta.title ? (
-                    <p className="mt-1 line-clamp-2 text-sm font-medium text-[#F4F4F2]">
+                    <p className="mt-1 line-clamp-2 text-sm font-semibold text-ink">
                       {previewMeta.title}
                     </p>
                   ) : (
-                    <p className="mt-1 text-xs leading-relaxed text-[#9B9BA3]">
+                    <p className="mt-1 text-xs leading-relaxed text-ink-muted">
                       {previewMeta.accessNote}
                     </p>
                   )}
@@ -375,22 +376,22 @@ export function FinderWorkbench({
               </div>
             )}
 
-            {/* Optional hint + attach screenshot (fixed mobile vertical height!) */}
+            {/* Attach screenshot button alongside optional URL for blocked platforms */}
             <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center">
               <input
                 type="text"
                 value={hint}
                 onChange={(e) => setHint(e.target.value)}
-                placeholder="Optional clue: caption, dialogue, or actor"
-                className="h-11 w-full sm:flex-1 rounded-lg border border-white/[0.08] bg-[#0E0E11] px-3.5 text-sm sm:text-xs text-[#F4F4F2] placeholder:text-[#6C6C75] focus:border-[#F5A623] focus:outline-none"
+                placeholder="Optional: actor name or spoken line from the clip"
+                className="h-11 w-full sm:flex-1 rounded-xl border border-line bg-surface-soft px-3.5 text-sm sm:text-xs text-ink placeholder:text-ink-soft focus:border-amber-500 focus:bg-surface focus:outline-none transition-colors"
               />
               <button
                 type="button"
                 onClick={() => fileInputRef.current?.click()}
-                className="inline-flex h-11 w-full sm:w-auto items-center justify-center gap-1.5 rounded-lg border border-white/[0.1] bg-transparent px-4 text-xs font-medium text-[#C8C8CE] hover:text-[#F4F4F2] hover:border-white/[0.25] whitespace-nowrap shrink-0 cursor-pointer transition-colors"
+                className="inline-flex h-11 w-full sm:w-auto items-center justify-center gap-1.5 rounded-xl border border-line-strong bg-surface px-4 text-xs font-semibold text-ink shadow-sm hover:border-amber-400 hover:text-accent whitespace-nowrap shrink-0 cursor-pointer transition-colors"
               >
-                <ImagePlus className="h-3.5 w-3.5 shrink-0" />
-                <span>{frames.length > 0 ? `${frames.length} frame added` : 'Add screenshot'}</span>
+                <ImagePlus className="h-4 w-4 shrink-0 text-accent" />
+                <span>{frames.length > 0 ? `${frames.length} screenshot added` : 'Add screenshot'}</span>
               </button>
             </div>
           </>
@@ -418,43 +419,46 @@ export function FinderWorkbench({
                   fileInputRef.current?.click();
                 }
               }}
-              className={`flex flex-col items-center justify-center gap-2 rounded-lg border border-dashed px-4 py-8 text-center cursor-pointer transition-colors ${
+              className={`flex flex-col items-center justify-center gap-2.5 rounded-xl border-2 border-dashed px-4 py-9 text-center cursor-pointer transition-all ${
                 isDragging
-                  ? 'border-[#F5A623] bg-[#F5A623]/[0.06]'
-                  : 'border-white/[0.16] bg-[#0A0A0B] hover:border-white/[0.3]'
+                  ? 'border-amber-500 bg-accent-soft'
+                  : 'border-amber-400/50 bg-surface-soft hover:border-amber-500 hover:bg-accent-soft/60'
               }`}
             >
               {isExtracting ? (
                 <>
-                  <Loader2 className="h-6 w-6 animate-spin text-[#F5A623]" />
-                  <p className="text-sm font-medium text-[#F4F4F2]">Extracting key frames...</p>
+                  <Loader2 className="h-7 w-7 animate-spin text-accent" />
+                  <p className="text-sm font-semibold text-ink">Extracting key frames...</p>
                 </>
               ) : (
                 <>
-                  <Upload className="h-6 w-6 text-[#F5A623]" />
-                  <p className="text-sm font-medium text-[#F4F4F2]">
-                    Tap or drop a video clip or screenshot
+                  <span className="flex h-12 w-12 items-center justify-center rounded-xl bg-gradient-to-br from-amber-400 via-amber-500 to-orange-500 text-white shadow-md">
+                    <Upload className="h-5 w-5" />
+                  </span>
+                  <p className="text-sm font-semibold text-ink">
+                    Tap or drop a movie screenshot or short video
                   </p>
-                  <p className="text-xs text-[#9B9BA3]">
-                    MP4, WebM, MOV, JPG, PNG, WebP · Ctrl+V paste supported
+                  <p className="text-xs text-ink-muted">
+                    JPG, PNG, WebP, MP4, WebM, MOV · Ctrl+V paste supported
                   </p>
                 </>
               )}
             </div>
 
             {frames.length > 0 && (
-              <div className="flex flex-col gap-2">
-                <div className="flex items-center justify-between text-xs text-[#9B9BA3]">
-                  <span className="truncate">
+              <div className="flex flex-col gap-2.5">
+                <div className="flex items-center justify-between text-xs text-ink-muted">
+                  <span className="truncate font-medium">
                     {videoDurationLabel || `${frames.length} screenshot${frames.length > 1 ? 's' : ''} ready`}
                   </span>
                   <button
                     type="button"
                     onClick={() => {
                       setFrames([]);
+                      setVideoPayload(null);
                       setVideoDurationLabel(null);
                     }}
-                    className="inline-flex items-center gap-1 text-[#9B9BA3] hover:text-[#F4F4F2] whitespace-nowrap cursor-pointer shrink-0 ml-2"
+                    className="inline-flex items-center gap-1 font-medium text-ink-muted hover:text-rose-600 whitespace-nowrap cursor-pointer shrink-0 ml-2"
                   >
                     <Trash2 className="h-3.5 w-3.5" />
                     <span>Clear</span>
@@ -464,7 +468,7 @@ export function FinderWorkbench({
                   {frames.map((frame) => (
                     <div
                       key={frame.id}
-                      className="group relative aspect-video overflow-hidden rounded-md border border-white/[0.1] bg-[#0A0A0B]"
+                      className="group relative aspect-video overflow-hidden rounded-lg border border-line bg-surface-soft shadow-sm"
                     >
                       <img
                         src={frame.previewUrl}
@@ -472,7 +476,7 @@ export function FinderWorkbench({
                         className="h-full w-full object-cover"
                       />
                       {frame.timestampLabel && (
-                        <span className="absolute bottom-1 left-1 rounded bg-black/75 px-1.5 py-0.5 font-mono text-[10px] text-[#F4F4F2] tabular-nums">
+                        <span className="absolute bottom-1 left-1 rounded bg-black/75 px-1.5 py-0.5 font-mono text-[10px] text-white tabular-nums">
                           {frame.timestampLabel}
                         </span>
                       )}
@@ -483,7 +487,7 @@ export function FinderWorkbench({
                           e.stopPropagation();
                           setFrames((prev) => prev.filter((item) => item.id !== frame.id));
                         }}
-                        className="absolute right-1 top-1 flex h-5 w-5 items-center justify-center rounded bg-black/80 text-[#F4F4F2] sm:hidden sm:group-hover:flex cursor-pointer"
+                        className="absolute right-1 top-1 flex h-5 w-5 items-center justify-center rounded-full bg-black/80 text-white sm:hidden sm:group-hover:flex cursor-pointer"
                       >
                         ×
                       </button>
@@ -498,58 +502,20 @@ export function FinderWorkbench({
                 type="text"
                 value={hint}
                 onChange={(e) => setHint(e.target.value)}
-                placeholder="Optional hint: language, actor, or dialogue"
-                className="h-11 w-full sm:flex-1 rounded-lg border border-white/[0.08] bg-[#0E0E11] px-3.5 text-sm text-[#F4F4F2] placeholder:text-[#6C6C75] focus:border-[#F5A623] focus:outline-none"
+                placeholder="Optional: language or actor visible in the frame"
+                className="h-11 w-full sm:flex-1 rounded-xl border border-line bg-surface-soft px-3.5 text-sm text-ink placeholder:text-ink-soft focus:border-amber-500 focus:bg-surface focus:outline-none transition-colors"
               />
               <button
                 type="submit"
                 disabled={isSubmitting || isExtracting}
-                className="inline-flex h-11 w-full sm:w-auto items-center justify-center gap-2 rounded-lg bg-[#F5A623] px-6 text-sm font-semibold text-[#0A0A0B] hover:bg-[#FFB840] disabled:opacity-60 whitespace-nowrap shrink-0 cursor-pointer transition-colors"
+                className="ct-btn-amber inline-flex h-11 w-full sm:w-auto items-center justify-center gap-2 rounded-xl px-6 text-sm font-semibold whitespace-nowrap shrink-0 cursor-pointer"
               >
                 {isSubmitting ? (
                   <Loader2 className="h-4 w-4 animate-spin" />
                 ) : (
                   <Search className="h-4 w-4" />
                 )}
-                <span>Identify Frames</span>
-              </button>
-            </div>
-          </>
-        )}
-
-        {mode === 'describe' && (
-          <>
-            <textarea
-              rows={3}
-              value={description}
-              onChange={(e) => setDescription(e.target.value)}
-              placeholder="Describe the scene, dialogue, setting, or actor (Hollywood, Bollywood, K-Drama, Anime, TV shows)..."
-              className="w-full resize-none rounded-lg border border-white/[0.12] bg-[#0A0A0B] px-4 py-3 text-sm leading-relaxed text-[#F4F4F2] placeholder:text-[#6C6C75] focus:border-[#F5A623] focus:outline-none"
-            />
-            <div className="flex flex-wrap gap-1.5">
-              {QUICK_CLUES.map((clue) => (
-                <button
-                  key={clue.label}
-                  type="button"
-                  onClick={() => setDescription(clue.text)}
-                  className="rounded-md border border-white/[0.08] bg-[#0E0E11] px-2.5 py-1.5 text-[11px] font-medium text-[#9B9BA3] hover:border-[#F5A623]/40 hover:text-[#F4F4F2] cursor-pointer transition-colors"
-                >
-                  {clue.label}
-                </button>
-              ))}
-            </div>
-            <div className="flex justify-end">
-              <button
-                type="submit"
-                disabled={isSubmitting}
-                className="inline-flex h-11 w-full sm:w-auto items-center justify-center gap-2 rounded-lg bg-[#F5A623] px-6 text-sm font-semibold text-[#0A0A0B] hover:bg-[#FFB840] disabled:opacity-60 whitespace-nowrap shrink-0 cursor-pointer transition-colors"
-              >
-                {isSubmitting ? (
-                  <Loader2 className="h-4 w-4 animate-spin" />
-                ) : (
-                  <Search className="h-4 w-4" />
-                )}
-                <span>Find Movie</span>
+                <span>Identify Movie</span>
               </button>
             </div>
           </>
@@ -572,16 +538,16 @@ export function FinderWorkbench({
         {localError && (
           <div
             role="alert"
-            className="flex items-start gap-2 rounded-lg border border-rose-500/30 bg-rose-500/10 px-3.5 py-2.5 text-xs text-rose-200"
+            className="flex items-start gap-2 rounded-xl border border-rose-500/30 bg-rose-50 px-3.5 py-2.5 text-xs font-medium text-rose-700"
           >
-            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-rose-400" />
+            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-rose-500" />
             <span>{localError}</span>
           </div>
         )}
       </form>
 
-      <p className="mt-4 text-xs leading-relaxed text-[#6C6C75]">
-        TikTok · Instagram Reels · YouTube Shorts · X · Facebook · Reddit · Vimeo · Real poster &amp; streaming lookup
+      <p className="mt-4 text-xs leading-relaxed text-ink-soft">
+        Supports YouTube &amp; Shorts · Direct MP4/WebM · Screenshots · Reels, TikTok, Facebook &amp; X
       </p>
     </div>
   );

@@ -10,7 +10,16 @@ export type MediaCategory =
 
 export type MatchVerdict = 'exact' | 'strong' | 'likely' | 'needs_clues';
 
-export type InputMode = 'url' | 'upload' | 'describe';
+export type InputMode = 'url' | 'upload';
+
+export type AnalysisMethod =
+  | 'video_uri'
+  | 'video_upload'
+  | 'multi_frame'
+  | 'thumbnail_only'
+  | 'image_upload'
+  | 'text_description'
+  | 'unavailable';
 
 export interface StreamingOption {
   platform: string;
@@ -48,28 +57,68 @@ export interface ClipPreviewMeta {
   thumbnailDataUrl?: string;
   thumbnailFetched: boolean;
   metadataAccessible: boolean;
+  supportsDirectVideoAnalysis?: boolean;
+  directVideoUrl?: boolean;
   accessNote?: string;
+}
+
+export interface StrictCineTraceJson {
+  status: 'identified' | 'uncertain';
+  movie_title: string;
+  release_year: string;
+  type: 'movie' | 'series';
+  season: number | null;
+  episode: number | null;
+  confidence: number;
+  matching_evidence: string[];
+  alternative_matches: Array<{
+    movie_title: string;
+    release_year: string;
+    type: 'movie' | 'series';
+    confidence: number;
+    reason: string;
+  }>;
+  scene_description: string;
+  timestamp: string | null;
+}
+
+export interface FeaturedExample {
+  id: string;
+  title: string;
+  year: string;
+  category: string;
+  label: string;
+  youtubeUrl: string;
+  posterUrl?: string;
+  posterDataUrl?: string;
+  backdropDataUrl?: string;
 }
 
 export interface IdentificationResult {
   id: string;
   createdAt: string;
   inputMode: InputMode;
+  analysisMethod?: AnalysisMethod;
+  analysisLabel?: string;
   sourceUrl?: string;
   platform?: string;
   querySummary: string;
   region: string;
   verdict: MatchVerdict;
+  status?: 'identified' | 'uncertain';
   confidence: number;
   title: string;
   originalTitle?: string;
   mediaType: MediaCategory;
   year: string;
+  season?: number | null;
+  episode?: number | null;
   runtimeOrEpisodes?: string;
   seasonEpisode?: string;
   sceneTimestamp?: string;
   sceneTitle?: string;
   sceneExplanation: string;
+  matchingEvidence?: string[];
   synopsis: string;
   directorOrCreator?: string;
   cast: string[];
@@ -84,6 +133,7 @@ export interface IdentificationResult {
   posterDataUrl?: string;
   posterSource?: string;
   officialInfoUrl?: string;
+  tmdbVerified?: boolean;
   whereToWatch: StreamingOption[];
   alternatives: AlternativeMatch[];
   similarTitles: SimilarTitle[];
@@ -91,12 +141,21 @@ export interface IdentificationResult {
   analyzedFrames: string[];
   accessWarning?: string;
   followUpSuggestions: string[];
+  strictJson?: StrictCineTraceJson;
   saved?: boolean;
 }
 
 export interface FramePayload {
   mimeType: string;
   data: string;
+  timestamp?: string;
+  role?: 'primary' | 'detail';
+}
+
+export interface VideoPayload {
+  mimeType: string;
+  data: string;
+  durationSeconds?: number;
 }
 
 export interface IdentifyRequest {
@@ -106,14 +165,19 @@ export interface IdentifyRequest {
   hint?: string;
   region?: string;
   frames?: FramePayload[];
+  video?: VideoPayload;
   previousTitle?: string;
   refinement?: string;
+  lookupTitle?: string;
+  lookupYear?: string;
 }
 
 export interface SceneAnswer {
   answer: string;
   sources: SourceCitation[];
 }
+
+export type LegalPageId = 'privacy' | 'terms' | 'cookies' | 'about' | 'contact' | 'dmca';
 
 export const SUPPORTED_REGIONS = [
   'India',
@@ -127,12 +191,12 @@ export const SUPPORTED_REGIONS = [
 ] as const;
 
 export const SUPPORTED_PLATFORMS = [
-  { id: 'youtube', name: 'YouTube Shorts', domainHint: 'youtube.com / youtu.be' },
-  { id: 'tiktok', name: 'TikTok', domainHint: 'tiktok.com / vm.tiktok.com' },
-  { id: 'instagram', name: 'Instagram Reels', domainHint: 'instagram.com' },
-  { id: 'x', name: 'X (Twitter)', domainHint: 'x.com / twitter.com' },
-  { id: 'facebook', name: 'Facebook Watch', domainHint: 'facebook.com / fb.watch' },
-  { id: 'reddit', name: 'Reddit', domainHint: 'reddit.com / v.redd.it' },
-  { id: 'vimeo', name: 'Vimeo', domainHint: 'vimeo.com' },
-  { id: 'dailymotion', name: 'Dailymotion', domainHint: 'dailymotion.com / dai.ly' },
+  { id: 'youtube', name: 'YouTube & Shorts', domainHint: 'Full video + audio' },
+  { id: 'direct', name: 'Direct MP4 / WebM', domainHint: 'Full video + audio' },
+  { id: 'tiktok', name: 'TikTok', domainHint: 'Caption & thumbnail*' },
+  { id: 'instagram', name: 'Instagram Reels', domainHint: 'Upload if blocked*' },
+  { id: 'x', name: 'X (Twitter)', domainHint: 'Post text & frames' },
+  { id: 'facebook', name: 'Facebook Watch', domainHint: 'Upload if blocked*' },
+  { id: 'reddit', name: 'Reddit', domainHint: 'Post & comments' },
+  { id: 'vimeo', name: 'Vimeo', domainHint: 'Metadata & frame' },
 ] as const;

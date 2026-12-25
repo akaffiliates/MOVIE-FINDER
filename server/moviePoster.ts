@@ -1,4 +1,5 @@
 import type { MediaCategory } from '../src/types.ts';
+import { verifyWithTmdb } from './tmdb.ts';
 
 export interface RealPosterMatch {
   posterDataUrl?: string;
@@ -8,12 +9,23 @@ export interface RealPosterMatch {
   verifiedRating?: string;
   verifiedYear?: string;
   verifiedRuntime?: string;
+  verifiedSources?: Array<{ title: string; url: string }>;
+  tmdbVerified?: boolean;
+  verifiedTitle?: string;
+  verifiedOriginalTitle?: string;
+  verifiedMediaType?: MediaCategory;
+  verifiedOverview?: string;
+  verifiedOriginalLanguage?: string;
+  verifiedGenres?: string[];
+  verifiedCast?: string[];
+  verifiedDirectorOrCreator?: string;
 }
 
 const FETCH_TIMEOUT_MS = 5500;
 const MAX_POSTER_BYTES = 2.5 * 1024 * 1024;
 
 const ALLOWED_POSTER_HOSTS = [
+  'image.tmdb.org',
   'mzstatic.com',
   'tvmaze.com',
   'myanimelist.net',
@@ -370,7 +382,7 @@ export async function lookupRealMoviePoster(
   year: string,
   mediaType: MediaCategory
 ): Promise<RealPosterMatch> {
-  if (!title || title === 'Unconfirmed Title' || mediaType === 'Unknown') {
+  if (!title || title.toLowerCase() === 'unknown' || title === 'Unconfirmed Title' || mediaType === 'Unknown') {
     return {};
   }
 
@@ -378,17 +390,69 @@ export async function lookupRealMoviePoster(
   const isSeries = mediaType === 'TV Series' || mediaType === 'K-Drama' || mediaType === 'Web Series';
 
   try {
-    const [animeRes, tvRes, itunesRes] = await Promise.all([
+    const [tmdbRes, animeRes, tvRes, itunesRes, wikiRes] = await Promise.all([
+      verifyWithTmdb(title, year, isSeries || isAnime ? 'series' : 'movie'),
       isAnime ? searchJikanAnime(title, year) : Promise.resolve(null),
       isSeries || isAnime ? searchTvMaze(title, year) : Promise.resolve(null),
       searchItunes(title, year, isSeries),
+      searchWikipediaSummary(title, year, mediaType),
     ]);
+
+    const verifiedSources: Array<{ title: string; url: string }> = [];
+    const seenUrls = new Set<string>();
+    const addSource = (label: string, url?: string) => {
+      if (!url || !/^https?:\/\//i.test(url) || seenUrls.has(url)) return;
+      seenUrls.add(url);
+      verifiedSources.push({ title: label, url });
+    };
+
+    if (tmdbRes?.officialUrl) addSource(`${tmdbRes.title} — TMDB`, tmdbRes.officialUrl);
+    if (itunesRes?.officialInfoUrl) addSource(`${title} — Apple TV / iTunes`, itunesRes.officialInfoUrl);
+    if (tvRes?.officialInfoUrl) addSource(`${title} — TVMaze`, tvRes.officialInfoUrl);
+    if (animeRes?.officialInfoUrl) addSource(`${title} — MyAnimeList`, animeRes.officialInfoUrl);
+    if (wikiRes?.officialInfoUrl) addSource(`${title} — Wikipedia`, wikiRes.officialInfoUrl);
+
+    if (tmdbRes) {
+      const tmdbPosterDataUrl = tmdbRes.posterUrl
+        ? await downloadPosterAsDataUrl(tmdbRes.posterUrl)
+        : undefined;
+      let fallbackPosterDataUrl: string | undefined;
+      let fallbackSource: string | undefined;
+      if (!tmdbPosterDataUrl) {
+        const alt = [animeRes, tvRes, itunesRes]
+          .filter((x): x is NonNullable<typeof x> => Boolean(x && x.posterUrl))
+          .sort((a, b) => b.score - a.score)[0] ?? (wikiRes?.posterUrl ? wikiRes : null);
+        if (alt?.posterUrl) {
+          fallbackPosterDataUrl = await downloadPosterAsDataUrl(alt.posterUrl);
+          fallbackSource = fallbackPosterDataUrl ? alt.source : undefined;
+        }
+      }
+      return {
+        posterDataUrl: tmdbPosterDataUrl || fallbackPosterDataUrl,
+        posterSource: tmdbPosterDataUrl ? 'TMDB' : fallbackSource,
+        contentRating: itunesRes?.contentRating || animeRes?.contentRating,
+        officialInfoUrl: tmdbRes.officialUrl,
+        verifiedRating: tmdbRes.rating || tvRes?.verifiedRating || animeRes?.verifiedRating,
+        verifiedYear: tmdbRes.year || year,
+        verifiedRuntime: tmdbRes.runtimeOrEpisodes || itunesRes?.verifiedRuntime || animeRes?.verifiedRuntime,
+        verifiedSources,
+        tmdbVerified: true,
+        verifiedTitle: tmdbRes.title,
+        verifiedOriginalTitle: tmdbRes.originalTitle,
+        verifiedMediaType: tmdbRes.mediaType,
+        verifiedOverview: tmdbRes.overview,
+        verifiedOriginalLanguage: tmdbRes.originalLanguage,
+        verifiedGenres: tmdbRes.genres,
+        verifiedCast: tmdbRes.cast,
+        verifiedDirectorOrCreator: tmdbRes.directorOrCreator,
+      };
+    }
 
     const ranked = [animeRes, tvRes, itunesRes]
       .filter((x): x is NonNullable<typeof x> => Boolean(x && x.posterUrl))
       .sort((a, b) => b.score - a.score);
 
-    let chosen: {
+    const chosen: {
       posterUrl?: string;
       source?: string;
       contentRating?: string;
@@ -396,20 +460,14 @@ export async function lookupRealMoviePoster(
       verifiedRating?: string;
       verifiedYear?: string;
       verifiedRuntime?: string;
-    } | null = ranked[0] ?? null;
-
-    if (!chosen) {
-      const wiki = await searchWikipediaSummary(title, year, mediaType);
-      if (wiki) {
-        chosen = wiki;
-      }
-    }
+    } | null = ranked[0] ?? (wikiRes?.posterUrl ? wikiRes : null);
 
     if (!chosen?.posterUrl) {
       return {
-        officialInfoUrl: chosen?.officialInfoUrl || itunesRes?.officialInfoUrl || tvRes?.officialInfoUrl,
+        officialInfoUrl: wikiRes?.officialInfoUrl || itunesRes?.officialInfoUrl || tvRes?.officialInfoUrl || animeRes?.officialInfoUrl,
         contentRating: itunesRes?.contentRating || animeRes?.contentRating,
         verifiedRating: animeRes?.verifiedRating || tvRes?.verifiedRating,
+        verifiedSources,
       };
     }
 
@@ -418,10 +476,16 @@ export async function lookupRealMoviePoster(
       posterDataUrl,
       posterSource: posterDataUrl ? chosen.source : undefined,
       contentRating: chosen.contentRating || itunesRes?.contentRating,
-      officialInfoUrl: chosen.officialInfoUrl || itunesRes?.officialInfoUrl,
+      officialInfoUrl:
+        chosen.officialInfoUrl ||
+        itunesRes?.officialInfoUrl ||
+        tvRes?.officialInfoUrl ||
+        animeRes?.officialInfoUrl ||
+        wikiRes?.officialInfoUrl,
       verifiedRating: chosen.verifiedRating || tvRes?.verifiedRating || animeRes?.verifiedRating,
       verifiedYear: chosen.verifiedYear,
       verifiedRuntime: chosen.verifiedRuntime,
+      verifiedSources,
     };
   } catch {
     return {};

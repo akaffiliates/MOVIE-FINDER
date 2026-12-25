@@ -1,16 +1,22 @@
-import { AlertCircle, Check } from 'lucide-react';
+import { AlertCircle, Check, Film } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { AdSlot } from './components/AdSlot.tsx';
+import { CookieConsentBanner } from './components/CookieConsentBanner.tsx';
+import { EditorialGuide } from './components/EditorialGuide.tsx';
 import { FinderWorkbench } from './components/FinderWorkbench.tsx';
 import { Header } from './components/Header.tsx';
+import { LegalPage } from './components/LegalPage.tsx';
 import { LibraryView } from './components/LibraryView.tsx';
 import { ResultView } from './components/ResultView.tsx';
 import { SampleShowcase } from './components/SampleShowcase.tsx';
 import { ScanningState } from './components/ScanningState.tsx';
 import {
   SUPPORTED_PLATFORMS,
+  type FeaturedExample,
   type IdentificationResult,
   type IdentifyRequest,
   type InputMode,
+  type LegalPageId,
 } from './types.ts';
 import {
   clearLibrary,
@@ -21,9 +27,20 @@ import {
   toggleSaveItem,
   upsertHistoryItem,
 } from './utils/storage.ts';
+import { requestOpenCookieBanner } from './utils/adsense.ts';
+
+const LEGAL_HASHES = new Set<LegalPageId>([
+  'privacy',
+  'terms',
+  'cookies',
+  'about',
+  'contact',
+  'dmca',
+]);
 
 export default function App() {
   const [view, setView] = useState<'home' | 'library'>('home');
+  const [legalPage, setLegalPage] = useState<LegalPageId | null>(null);
   const [mode, setMode] = useState<InputMode>('url');
   const [region, setRegion] = useState<string>(() => loadRegion());
   const [library, setLibrary] = useState<IdentificationResult[]>(() => loadLibrary());
@@ -34,12 +51,51 @@ export default function App() {
   const [lastRequest, setLastRequest] = useState<IdentifyRequest | null>(null);
   const [apiError, setApiError] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
+  const [featured, setFeatured] = useState<FeaturedExample[]>([]);
+  const [featuredLoading, setFeaturedLoading] = useState(true);
 
   const urlInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     saveRegion(region);
   }, [region]);
+
+  useEffect(() => {
+    let active = true;
+    fetch('/api/featured-examples')
+      .then((r) => (r.ok ? r.json() : { items: [] }))
+      .then((data: { items?: FeaturedExample[] }) => {
+        if (active && Array.isArray(data.items)) setFeatured(data.items);
+      })
+      .catch(() => {
+        // leave empty fallback gracefully
+      })
+      .finally(() => {
+        if (active) setFeaturedLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    const syncHash = () => {
+      const hash = window.location.hash.replace(/^#/, '') as LegalPageId;
+      if (LEGAL_HASHES.has(hash)) {
+        setLegalPage(hash);
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      }
+    };
+    syncHash();
+    window.addEventListener('hashchange', syncHash);
+    return () => window.removeEventListener('hashchange', syncHash);
+  }, []);
+
+  const openLegalPage = useCallback((page: LegalPageId) => {
+    setLegalPage(page);
+    window.history.replaceState(null, '', `#${page}`);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }, []);
 
   const showToast = useCallback((message: string) => {
     setToast(message);
@@ -53,6 +109,7 @@ export default function App() {
   const runIdentification = useCallback(
     async (request: IdentifyRequest, previewImages: string[], querySummary: string) => {
       setView('home');
+      setLegalPage(null);
       setApiError(null);
       setIsScanning(true);
       setScanFrames(previewImages);
@@ -74,8 +131,10 @@ export default function App() {
 
         const identified = data as IdentificationResult;
         setCurrentResult(identified);
-        const updated = upsertHistoryItem(identified);
-        setLibrary(updated);
+        if (identified.verdict !== 'needs_clues') {
+          const updated = upsertHistoryItem(identified);
+          setLibrary(updated);
+        }
       } catch (err) {
         setApiError(
           err instanceof Error
@@ -88,6 +147,21 @@ export default function App() {
     },
     []
   );
+
+  // Support Trace-style shared clip links (?url=... or ?text=...)
+  const handledShareRef = useRef(false);
+  useEffect(() => {
+    if (handledShareRef.current) return;
+    const params = new URLSearchParams(window.location.search);
+    const sharedRaw = params.get('url') || params.get('text') || '';
+    const urlMatch = sharedRaw.match(/https?:\/\/[^\s]+/i);
+    if (!urlMatch?.[0]) return;
+    handledShareRef.current = true;
+    const sharedUrl = urlMatch[0];
+    window.history.replaceState(null, '', window.location.pathname + window.location.hash);
+    setMode('url');
+    void runIdentification({ mode: 'url', url: sharedUrl, region }, [], sharedUrl);
+  }, [region, runIdentification]);
 
   const handleToggleSave = (id: string) => {
     const updated = toggleSaveItem(id);
@@ -151,8 +225,9 @@ export default function App() {
   const handleSelectAlternative = (title: string, year: string) => {
     void runIdentification(
       {
-        mode: 'describe',
-        description: `Look up exact details, synopsis, cast, scene overview, and streaming availability in ${region} for "${title}"${year ? ` (${year})` : ''}.`,
+        mode: 'url',
+        lookupTitle: title,
+        lookupYear: year,
         region,
       },
       [],
@@ -175,32 +250,45 @@ export default function App() {
 
   const handleNavigateHome = () => {
     setView('home');
+    setLegalPage(null);
     setCurrentResult(null);
     setApiError(null);
     setIsScanning(false);
+    if (window.location.hash) window.history.replaceState(null, '', window.location.pathname);
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   const recentPreview = library.slice(0, 3);
 
   return (
-    <div className="flex min-h-screen flex-col overflow-x-hidden bg-[#0A0A0B] text-[#F4F4F2]">
+    <div className="flex min-h-screen flex-col overflow-x-hidden text-ink">
       <Header
         activeView={view}
         savedCount={savedCount}
         onNavigateHome={handleNavigateHome}
         onNavigateLibrary={() => {
+          setLegalPage(null);
           setView('library');
           window.scrollTo({ top: 0, behavior: 'smooth' });
         }}
-        onScrollToSection={handleScrollToSection}
+        onScrollToSection={(sectionId) => {
+          setLegalPage(null);
+          handleScrollToSection(sectionId);
+        }}
       />
 
       <main className="flex-1">
-        {view === 'library' ? (
+        {legalPage ? (
+          <LegalPage
+            page={legalPage}
+            onBack={handleNavigateHome}
+            onNavigate={openLegalPage}
+          />
+        ) : view === 'library' ? (
           <LibraryView
             items={library}
             onOpenResult={(item) => {
+              setLegalPage(null);
               setCurrentResult(item);
               setView('home');
               setApiError(null);
@@ -236,22 +324,24 @@ export default function App() {
               onNotify={showToast}
               isRefining={isScanning}
             />
+            <AdSlot placement="result" className="mt-10 px-0 sm:px-0" />
           </div>
         ) : (
           <>
             {/* Hero Split Section */}
-            <section className="mx-auto max-w-[1280px] px-4 sm:px-6 pt-8 pb-14 lg:pt-16 lg:pb-20">
+            <section className="mx-auto max-w-[1280px] px-4 sm:px-6 pt-8 pb-14 lg:pt-14 lg:pb-20">
               <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-stretch">
                 {/* Left Column: Headline + Working Finder */}
                 <div className="min-w-0 lg:col-span-7 flex flex-col justify-center">
-                  <p className="text-xs font-semibold text-[#F5A623]">
-                    Instant clip recognition · No account required
+                  <p className="text-xs font-semibold text-verified">
+                    Instant movie finder · Real verified results · No login required
                   </p>
-                  <h1 className="mt-3 font-display text-4xl sm:text-5xl lg:text-[56px] font-bold leading-[1.06] tracking-tight text-[#F4F4F2]">
-                    Find any movie from a single clip.
+                  <h1 className="mt-3 font-display text-4xl sm:text-5xl lg:text-[54px] font-bold leading-[1.06] tracking-tight text-ink">
+                    Find any movie from a{' '}
+                    <span className="ct-amber-gradient-text">clip link or screenshot.</span>
                   </h1>
-                  <p className="mt-4 max-w-xl text-base leading-relaxed text-[#9B9BA3]">
-                    Paste a link from TikTok, Instagram Reels, YouTube Shorts, or X—or drop a short video or screenshot—to uncover the exact film, episode, timestamp, and where to watch it.
+                  <p className="mt-4 max-w-xl text-base leading-relaxed text-ink-muted">
+                    Paste a YouTube, MP4, Reels, TikTok, Facebook, or X link—or upload a screenshot or short video—to uncover the real film, verified poster, cast, and where to watch it.
                   </p>
 
                   <div className="mt-8">
@@ -269,78 +359,117 @@ export default function App() {
                   {apiError && (
                     <div
                       role="alert"
-                      className="mt-4 flex items-start gap-2.5 rounded-lg border border-rose-500/30 bg-rose-500/10 px-4 py-3 text-sm text-rose-200"
+                      className="mt-4 flex items-start gap-2.5 rounded-xl border border-rose-500/30 bg-rose-50 px-4 py-3 text-sm font-medium text-rose-700 shadow-sm"
                     >
-                      <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-rose-400" />
+                      <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-rose-500" />
                       <span>{apiError}</span>
                     </div>
                   )}
                 </div>
 
-                {/* Right Column: Atmospheric Editorial Film Frame */}
+                {/* Right Column: Real Movie Poster Editorial Grid */}
                 <div className="hidden lg:flex lg:col-span-5 flex-col">
-                  <div className="relative h-full min-h-[460px] w-full overflow-hidden rounded-xl border border-white/[0.08] bg-[#131316]">
-                    <img
-                      src="/src/assets/images/hero_cinema_projector_1798084633453.jpg"
-                      alt="Colorist grading a rain-soaked night movie still in a darkroom studio"
-                      referrerPolicy="no-referrer"
-                      className="h-full w-full object-cover"
-                    />
-                    <div className="absolute inset-0 bg-gradient-to-t from-[#0A0A0B] via-[#0A0A0B]/30 to-transparent" />
-                    <div className="absolute inset-x-0 bottom-0 p-7">
-                      <p className="font-mono text-xs text-[#F5A623] tabular-nums">
-                        Built for real social clips
+                  <div className="ct-card relative flex h-full min-h-[460px] w-full flex-col justify-between overflow-hidden rounded-2xl p-5">
+                    <div className="grid flex-1 grid-cols-2 gap-3.5">
+                      {(featured.length > 0 ? featured.slice(0, 4) : Array.from({ length: 4 })).map(
+                        (item, idx) => {
+                          const realItem = item as FeaturedExample | undefined;
+                          const poster = realItem?.posterDataUrl || realItem?.backdropDataUrl;
+                          return (
+                            <button
+                              key={realItem?.id || idx}
+                              type="button"
+                              disabled={!realItem || isScanning}
+                              onClick={() => {
+                                if (!realItem) return;
+                                setMode('url');
+                                void runIdentification(
+                                  { mode: 'url', url: realItem.youtubeUrl, region },
+                                  realItem.backdropDataUrl ? [realItem.backdropDataUrl] : [],
+                                  realItem.label
+                                );
+                              }}
+                              className="group relative aspect-[3/4] w-full overflow-hidden rounded-xl border border-line bg-surface-soft text-left shadow-md cursor-pointer disabled:cursor-default transition-all hover:shadow-xl hover:-translate-y-0.5"
+                            >
+                              {poster ? (
+                                <img
+                                  src={poster}
+                                  alt={realItem ? `${realItem.title} (${realItem.year}) poster` : ''}
+                                  referrerPolicy="no-referrer"
+                                  className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.04]"
+                                />
+                              ) : (
+                                <div className="flex h-full w-full items-center justify-center text-ink-soft">
+                                  <Film className="h-6 w-6" />
+                                </div>
+                              )}
+                              {realItem && (
+                                <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/85 via-black/40 to-transparent p-2.5">
+                                  <p className="truncate text-xs font-semibold text-white">
+                                    {realItem.title}
+                                  </p>
+                                  <p className="text-[10px] text-amber-200">{realItem.year}</p>
+                                </div>
+                              )}
+                            </button>
+                          );
+                        }
+                      )}
+                    </div>
+                    <div className="mt-4 border-t border-line pt-3.5">
+                      <p className="font-mono text-xs font-semibold text-verified">
+                        Real video &amp; catalog verification
                       </p>
-                      <p className="mt-2 font-display text-xl font-semibold leading-snug text-[#F4F4F2]">
-                        Recognizes edits, cropped vertical Reels, swapped audio, and subtitles across global cinema.
+                      <p className="mt-1 text-xs leading-relaxed text-ink-muted">
+                        Full video + audio analysis for YouTube and direct MP4 links, 10–15 timestamped frames for uploads, and real posters.
                       </p>
                     </div>
                   </div>
                 </div>
               </div>
 
-              {/* Full-Width Key Capabilities Strip */}
-              <div className="mt-12 grid grid-cols-2 lg:grid-cols-4 gap-6 border-t border-white/[0.08] pt-8">
-                <div>
-                  <p className="font-display text-lg font-semibold text-[#F4F4F2]">
-                    Links &amp; video clips
+              {/* Capabilities Strip */}
+              <div className="mt-12 grid grid-cols-2 lg:grid-cols-4 gap-5 border-t border-line pt-8">
+                <div className="ct-card rounded-2xl p-4">
+                  <p className="font-display text-base font-bold text-ink">
+                    URL &amp; Screenshots
                   </p>
-                  <p className="mt-1 text-xs leading-relaxed text-[#9B9BA3]">
-                    Social URLs, MP4/WebM uploads, or pasted screenshots
-                  </p>
-                </div>
-                <div>
-                  <p className="font-display text-lg font-semibold text-[#F4F4F2]">
-                    Exact scene timing
-                  </p>
-                  <p className="mt-1 text-xs leading-relaxed text-[#9B9BA3]">
-                    Season, episode, and approximate timestamp for the clip
+                  <p className="mt-1 text-xs leading-relaxed text-ink-muted">
+                    YouTube, MP4/WebM links, short videos, or pasted screenshots
                   </p>
                 </div>
-                <div>
-                  <p className="font-display text-lg font-semibold text-[#F4F4F2]">
+                <div className="ct-card rounded-2xl p-4">
+                  <p className="font-display text-base font-bold text-ink">
+                    Verified posters
+                  </p>
+                  <p className="mt-1 text-xs leading-relaxed text-ink-muted">
+                    Cross-checked against TMDB, Apple TV, TVMaze &amp; Wikipedia
+                  </p>
+                </div>
+                <div className="ct-card rounded-2xl p-4">
+                  <p className="font-display text-base font-bold text-ink">
                     Global cinema
                   </p>
-                  <p className="mt-1 text-xs leading-relaxed text-[#9B9BA3]">
-                    Hollywood, Bollywood, K-Drama, Anime, and indie films
+                  <p className="mt-1 text-xs leading-relaxed text-ink-muted">
+                    Hollywood, Bollywood, South Indian, K-Drama, and Anime
                   </p>
                 </div>
-                <div>
-                  <p className="font-display text-lg font-semibold text-[#F4F4F2]">
-                    Private local library
+                <div className="ct-card rounded-2xl p-4">
+                  <p className="font-display text-base font-bold text-ink">
+                    No fake guesses
                   </p>
-                  <p className="mt-1 text-xs leading-relaxed text-[#9B9BA3]">
-                    History stays in your browser with zero sign-up needed
+                  <p className="mt-1 text-xs leading-relaxed text-ink-muted">
+                    Honest results—asks for a screenshot when a link is blocked
                   </p>
                 </div>
               </div>
             </section>
 
-            {/* Recent History Preview (only if user has searched before) */}
+            {/* Recent History Preview */}
             {recentPreview.length > 0 && (
-              <section className="mx-auto max-w-[1280px] px-4 sm:px-6 py-12 border-t border-white/[0.08]">
+              <section className="mx-auto max-w-[1280px] px-4 sm:px-6 py-12 border-t border-line">
                 <div className="flex items-end justify-between gap-4">
-                  <h2 className="font-display text-2xl font-semibold text-[#F4F4F2]">
+                  <h2 className="font-display text-2xl font-semibold text-ink">
                     Recent discoveries
                   </h2>
                   <button
@@ -349,7 +478,7 @@ export default function App() {
                       setView('library');
                       window.scrollTo({ top: 0, behavior: 'smooth' });
                     }}
-                    className="text-sm font-medium text-[#F5A623] hover:underline whitespace-nowrap cursor-pointer"
+                    className="text-sm font-semibold text-accent hover:underline whitespace-nowrap cursor-pointer"
                   >
                     View all ({library.length})
                   </button>
@@ -365,26 +494,26 @@ export default function App() {
                           setCurrentResult(item);
                           window.scrollTo({ top: 0, behavior: 'smooth' });
                         }}
-                        className="flex gap-4 rounded-xl border border-white/[0.08] bg-[#131316] p-4 text-left transition-colors hover:border-[#F5A623]/40 cursor-pointer"
+                        className="ct-card-interactive flex gap-4 rounded-2xl p-4 text-left cursor-pointer"
                       >
                         {thumb && (
                           <img
                             src={thumb}
                             alt={item.title}
                             referrerPolicy="no-referrer"
-                            className="h-24 w-16 shrink-0 rounded-md border border-white/[0.08] object-cover"
+                            className="h-24 w-16 shrink-0 rounded-lg border border-line object-cover shadow-sm"
                           />
                         )}
                         <div className="min-w-0 flex-1 flex flex-col justify-center">
-                          <p className="text-xs text-[#9B9BA3] tabular-nums truncate">
+                          <p className="text-xs font-medium text-ink-soft tabular-nums truncate">
                             {item.mediaType}
                             {item.year ? ` · ${item.year}` : ''}
                           </p>
-                          <h3 className="mt-1 font-display text-base font-semibold text-[#F4F4F2] line-clamp-2">
+                          <h3 className="mt-1 font-display text-base font-semibold text-ink line-clamp-2">
                             {item.title}
                           </h3>
                           {item.sceneTimestamp && (
-                            <p className="mt-1 font-mono text-xs text-[#F5A623] tabular-nums truncate">
+                            <p className="mt-1 font-mono text-xs font-medium text-verified tabular-nums truncate">
                               {item.sceneTimestamp}
                             </p>
                           )}
@@ -396,15 +525,20 @@ export default function App() {
               </section>
             )}
 
-            {/* Curated Sample Showcase */}
+            {/* AdSense banner placed safely between content sections (renders only when approved/configured) */}
+            <AdSlot placement="top" className="py-4" />
+
+            {/* Real Movie Featured Showcase */}
             <SampleShowcase
+              items={featured}
+              loading={featuredLoading}
               disabled={isScanning}
-              onRunSample={(clue, label) => {
-                setMode('describe');
+              onRunExample={(example) => {
+                setMode('url');
                 void runIdentification(
-                  { mode: 'describe', description: clue, region },
-                  [],
-                  label
+                  { mode: 'url', url: example.youtubeUrl, region },
+                  example.backdropDataUrl ? [example.backdropDataUrl] : [],
+                  example.label
                 );
               }}
             />
@@ -412,37 +546,37 @@ export default function App() {
             {/* How It Works */}
             <section
               id="how-it-works"
-              className="mx-auto max-w-[1280px] px-6 py-20 border-t border-white/[0.08]"
+              className="mx-auto max-w-[1280px] px-4 sm:px-6 py-16 sm:py-20 border-t border-line"
             >
-              <h2 className="font-display text-3xl sm:text-4xl font-semibold tracking-tight text-[#F4F4F2]">
+              <h2 className="font-display text-3xl sm:text-4xl font-semibold tracking-tight text-ink">
                 How CineTrace works
               </h2>
-              <div className="mt-10 grid grid-cols-1 md:grid-cols-3 gap-10">
-                <div>
-                  <p className="font-mono text-sm font-medium text-[#F5A623] tabular-nums">01.</p>
-                  <h3 className="mt-2 font-display text-xl font-semibold text-[#F4F4F2]">
-                    Share a link or clip
+              <div className="mt-10 grid grid-cols-1 md:grid-cols-3 gap-6">
+                <div className="ct-card rounded-2xl p-6">
+                  <p className="font-mono text-sm font-semibold text-accent tabular-nums">01.</p>
+                  <h3 className="mt-2 font-display text-xl font-semibold text-ink">
+                    Paste a link or upload
                   </h3>
-                  <p className="mt-2 text-sm leading-relaxed text-[#9B9BA3]">
-                    Paste a social media URL from TikTok, Reels, Shorts, or X—or upload a short video or screenshot directly with Ctrl+V.
+                  <p className="mt-2 text-sm leading-relaxed text-ink-muted">
+                    Paste a YouTube, MP4, Reels, TikTok, Facebook, or X URL—or upload a clear screenshot or short clip.
                   </p>
                 </div>
-                <div>
-                  <p className="font-mono text-sm font-medium text-[#F5A623] tabular-nums">02.</p>
-                  <h3 className="mt-2 font-display text-xl font-semibold text-[#F4F4F2]">
-                    Analyze frames &amp; clues
+                <div className="ct-card rounded-2xl p-6">
+                  <p className="font-mono text-sm font-semibold text-accent tabular-nums">02.</p>
+                  <h3 className="mt-2 font-display text-xl font-semibold text-ink">
+                    Analyze video &amp; frames
                   </h3>
-                  <p className="mt-2 text-sm leading-relaxed text-[#9B9BA3]">
-                    Key frames are extracted right in your browser alongside public link metadata and verified against live web sources.
+                  <p className="mt-2 text-sm leading-relaxed text-ink-muted">
+                    Public videos use full video + audio analysis, and uploaded clips extract 10–15 timestamped keyframes across the scene.
                   </p>
                 </div>
-                <div>
-                  <p className="font-mono text-sm font-medium text-[#F5A623] tabular-nums">03.</p>
-                  <h3 className="mt-2 font-display text-xl font-semibold text-[#F4F4F2]">
-                    Jump straight to the scene
+                <div className="ct-card rounded-2xl p-6">
+                  <p className="font-mono text-sm font-semibold text-verified tabular-nums">03.</p>
+                  <h3 className="mt-2 font-display text-xl font-semibold text-ink">
+                    Get verified movie info
                   </h3>
-                  <p className="mt-2 text-sm leading-relaxed text-[#9B9BA3]">
-                    Get the title, season and episode, approximate scene timestamp, cast, soundtrack notes, and regional streaming platforms.
+                  <p className="mt-2 text-sm leading-relaxed text-ink-muted">
+                    Receive the verified title, release year, original language, cast, poster, matching evidence, and streaming links.
                   </p>
                 </div>
               </div>
@@ -451,86 +585,101 @@ export default function App() {
             {/* Supported Platforms */}
             <section
               id="platforms"
-              className="mx-auto max-w-[1280px] px-6 py-20 border-t border-white/[0.08]"
+              className="mx-auto max-w-[1280px] px-4 sm:px-6 py-16 sm:py-20 border-t border-line"
             >
               <div className="grid grid-cols-1 lg:grid-cols-12 gap-10">
                 <div className="lg:col-span-5">
-                  <h2 className="font-display text-3xl sm:text-4xl font-semibold tracking-tight text-[#F4F4F2]">
+                  <h2 className="font-display text-3xl sm:text-4xl font-semibold tracking-tight text-ink">
                     Works across the feeds you already scroll
                   </h2>
-                  <p className="mt-3 text-sm leading-relaxed text-[#9B9BA3]">
-                    Some platforms like Instagram and Facebook restrict automated preview access for Reels. Whenever a link is private or blocked, attach one quick screenshot or caption line for an instant frame-accurate match.
+                  <p className="mt-3 text-sm leading-relaxed text-ink-muted">
+                    YouTube and direct MP4/WebM links support full video &amp; audio analysis. When platforms like Facebook or Instagram block automated video access, upload 1 quick screenshot for an accurate match.
                   </p>
                 </div>
-                <div className="lg:col-span-7 grid grid-cols-2 sm:grid-cols-4 gap-x-6 gap-y-5">
+                <div className="lg:col-span-7 grid grid-cols-2 sm:grid-cols-4 gap-4">
                   {SUPPORTED_PLATFORMS.map((platform) => (
                     <div
                       key={platform.id}
-                      className="border-t border-white/[0.1] pt-3"
+                      className="ct-card rounded-xl p-4"
                     >
-                      <p className="text-sm font-semibold text-[#F4F4F2]">{platform.name}</p>
-                      <p className="mt-1 text-xs text-[#6C6C75]">{platform.domainHint}</p>
+                      <p className="text-sm font-semibold text-ink">{platform.name}</p>
+                      <p className="mt-1 text-xs text-ink-soft">{platform.domainHint}</p>
                     </div>
                   ))}
                 </div>
               </div>
             </section>
+            {/* Original editorial guide & FAQ for users and AdSense quality standards */}
+            <EditorialGuide />
+
+            {/* Footer AdSense slot (renders only when approved/configured) */}
+            <AdSlot placement="footer" className="pb-12" />
           </>
         )}
       </main>
 
-      {/* Clean quiet footer */}
-      <footer className="border-t border-white/[0.08] bg-[#0A0A0B]">
-        <div className="mx-auto flex max-w-[1280px] flex-col gap-4 px-6 py-10 sm:flex-row sm:items-center sm:justify-between">
+      {/* Footer with legal links */}
+      <footer className="border-t border-line bg-surface">
+        <div className="mx-auto flex max-w-[1280px] flex-col gap-5 px-4 sm:px-6 py-10 md:flex-row md:items-center md:justify-between">
           <div>
-            <p className="font-display text-base font-bold text-[#F4F4F2]">CineTrace</p>
-            <p className="mt-1 text-xs text-[#6C6C75]">
-              No login or registration. Your history is saved only on this device.
+            <p className="font-display text-base font-bold text-ink">CineTrace</p>
+            <p className="mt-1 text-xs text-ink-soft">
+              No login or registration. Your history is saved privately on this device.
             </p>
           </div>
-          <div className="flex flex-wrap items-center gap-6 text-xs text-[#9B9BA3]">
-            <button
-              type="button"
-              onClick={handleNavigateHome}
-              className="hover:text-[#F4F4F2] cursor-pointer"
-            >
+          <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-xs font-medium text-ink-muted">
+            <button type="button" onClick={handleNavigateHome} className="hover:text-accent cursor-pointer">
               Identify
             </button>
             <button
               type="button"
               onClick={() => {
+                setLegalPage(null);
                 setView('library');
                 window.scrollTo({ top: 0, behavior: 'smooth' });
               }}
-              className="hover:text-[#F4F4F2] cursor-pointer"
+              className="hover:text-accent cursor-pointer"
             >
               Library
             </button>
-            <button
-              type="button"
-              onClick={() => handleScrollToSection('how-it-works')}
-              className="hover:text-[#F4F4F2] cursor-pointer"
-            >
-              How It Works
+            <button type="button" onClick={() => openLegalPage('about')} className="hover:text-accent cursor-pointer">
+              About
+            </button>
+            <button type="button" onClick={() => openLegalPage('privacy')} className="hover:text-accent cursor-pointer">
+              Privacy Policy
+            </button>
+            <button type="button" onClick={() => openLegalPage('terms')} className="hover:text-accent cursor-pointer">
+              Terms
+            </button>
+            <button type="button" onClick={() => openLegalPage('cookies')} className="hover:text-accent cursor-pointer">
+              Cookies
+            </button>
+            <button type="button" onClick={() => openLegalPage('dmca')} className="hover:text-accent cursor-pointer">
+              DMCA
+            </button>
+            <button type="button" onClick={() => openLegalPage('contact')} className="hover:text-accent cursor-pointer">
+              Contact
             </button>
             <button
               type="button"
-              onClick={() => handleScrollToSection('platforms')}
-              className="hover:text-[#F4F4F2] cursor-pointer"
+              onClick={requestOpenCookieBanner}
+              className="hover:text-accent cursor-pointer"
             >
-              Platforms
+              Manage Cookies
             </button>
           </div>
         </div>
       </footer>
 
+      <CookieConsentBanner onOpenLegal={openLegalPage} />
+
       {/* Toast notification */}
       {toast && (
         <div
           role="status"
-          className="fixed bottom-6 left-1/2 z-50 flex -translate-x-1/2 items-center gap-2 rounded-lg border border-white/[0.12] bg-[#1A1A1F] px-4 py-2.5 text-xs font-medium text-[#F4F4F2] shadow-lg"
+          className="ct-card fixed bottom-6 left-1/2 z-50 flex -translate-x-1/2 items-center gap-2 rounded-xl px-4 py-2.5 text-xs font-semibold text-ink shadow-xl"
         >
-          <Check className="h-3.5 w-3.5 text-[#F5A623]" />
+          <Check className="h-3.5 w-3.5 text-verified" />
           <span>{toast}</span>
         </div>
       )}

@@ -1,17 +1,19 @@
 <!doctype html>
-<html lang="en" class="dark">
+<html lang="en">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>CineTrace — Identify Any Movie From a Clip or Link</title>
+    <meta name="color-scheme" content="light" />
+    <meta name="theme-color" content="#FFFFFF" />
+    <title>CineTrace — Identify Any Movie From a Clip URL or Screenshot</title>
     <meta
       name="description"
-      content="Identify movies, TV shows, anime, K-dramas, and exact scenes from any social media clip URL, uploaded video, screenshot, or scene description."
+      content="Identify movies, TV shows, anime, and K-dramas from any video URL, short clip, or screenshot with verified posters, cast, and scene evidence."
     />
-    <meta property="og:title" content="CineTrace — Identify Any Movie From a Clip or Link" />
+    <meta property="og:title" content="CineTrace — Identify Any Movie From a Clip URL or Screenshot" />
     <meta
       property="og:description"
-      content="Paste a TikTok, Instagram Reel, YouTube Short, or X link — or drop a clip — to find the exact movie, episode, timestamp, and where to stream it."
+      content="Paste a YouTube, MP4, Reels, TikTok, or X link — or upload a screenshot or short video — to find the exact movie and where to watch it."
     />
     <meta property="og:type" content="website" />
     <meta name="twitter:card" content="summary_large_image" />
@@ -21,8 +23,23 @@
       href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@500;600;700&family=JetBrains+Mono:wght@400;500&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap"
       rel="stylesheet"
     />
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "WebApplication",
+        "name": "CineTrace",
+        "description": "Free movie and TV series identification tool from clip URLs, short videos, or screenshots with verified posters, cast, and streaming availability.",
+        "applicationCategory": "EntertainmentApplication",
+        "operatingSystem": "Web",
+        "offers": {
+          "@type": "Offer",
+          "price": "0",
+          "priceCurrency": "USD"
+        }
+      }
+    </script>
   </head>
-  <body class="bg-[#0A0A0B] text-[#F4F4F2] antialiased selection:bg-[#F5A623]/30 selection:text-[#F4F4F2]">
+  <body class="antialiased selection:bg-amber-400/30">
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>

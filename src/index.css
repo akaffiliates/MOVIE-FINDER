@@ -4,20 +4,65 @@
   --font-display: "Bricolage Grotesque", sans-serif;
   --font-sans: "Plus Jakarta Sans", sans-serif;
   --font-mono: "JetBrains Mono", monospace;
+
+  --color-canvas: var(--ct-canvas);
+  --color-surface: var(--ct-surface);
+  --color-surface-soft: var(--ct-surface-soft);
+  --color-surface-hover: var(--ct-surface-hover);
+  --color-line: var(--ct-line);
+  --color-line-strong: var(--ct-line-strong);
+  --color-ink: var(--ct-ink);
+  --color-ink-muted: var(--ct-ink-muted);
+  --color-ink-soft: var(--ct-ink-soft);
+  --color-accent: var(--ct-amber);
+  --color-accent-strong: var(--ct-amber-strong);
+  --color-accent-soft: var(--ct-amber-soft);
+  --color-verified: var(--ct-green);
+  --color-verified-soft: var(--ct-green-soft);
+}
+
+:root {
+  color-scheme: light;
+
+  /* Pure Crisp Light Theme: White + Amber + Amber Gradient + Emerald Green + Soft Shadows */
+  --ct-canvas: #fafaf7;
+  --ct-surface: #ffffff;
+  --ct-surface-soft: #f5f4ef;
+  --ct-surface-hover: #edece4;
+  --ct-line: rgba(17, 24, 39, 0.08);
+  --ct-line-strong: rgba(17, 24, 39, 0.14);
+  --ct-ink: #111827;
+  --ct-ink-muted: #4b5563;
+  --ct-ink-soft: #6b7280;
+
+  --ct-amber: #d97706;
+  --ct-amber-strong: #b45309;
+  --ct-amber-soft: rgba(245, 158, 11, 0.12);
+  --ct-green: #059669;
+  --ct-green-soft: rgba(16, 185, 129, 0.12);
+
+  --ct-header-bg: rgba(255, 255, 255, 0.92);
+  --ct-shadow-card: 0 12px 34px -10px rgba(15, 23, 42, 0.08), 0 3px 10px -2px rgba(245, 158, 11, 0.07);
+  --ct-shadow-card-hover: 0 18px 42px -12px rgba(217, 119, 6, 0.18), 0 4px 14px -2px rgba(15, 23, 42, 0.06);
+  --ct-shadow-btn: 0 10px 24px -6px rgba(217, 119, 6, 0.48);
 }
 
 @layer base {
   html {
     scroll-behavior: smooth;
-    background-color: #0a0a0b;
-    color: #f4f4f2;
+    background-color: var(--ct-canvas);
+    color: var(--ct-ink);
     font-family: "Plus Jakarta Sans", sans-serif;
   }
 
   body {
     overflow-x: hidden;
-    background-color: #0a0a0b;
-    color: #f4f4f2;
+    background-color: var(--ct-canvas);
+    background-image:
+      radial-gradient(ellipse 80% 50% at 10% 0%, rgba(251, 191, 36, 0.2), transparent 60%),
+      radial-gradient(ellipse 60% 45% at 92% 6%, rgba(16, 185, 129, 0.12), transparent 60%);
+    background-repeat: no-repeat;
+    color: var(--ct-ink);
   }
 
   h1,
@@ -26,6 +71,68 @@
     font-family: "Bricolage Grotesque", sans-serif;
     text-wrap: balance;
   }
+}
+
+.ct-header {
+  background-color: var(--ct-header-bg);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  box-shadow: 0 4px 20px -12px rgba(15, 23, 42, 0.12);
+}
+
+.ct-card {
+  background-color: var(--ct-surface);
+  border: 1px solid var(--ct-line);
+  box-shadow: var(--ct-shadow-card);
+}
+
+.ct-card-interactive {
+  background-color: var(--ct-surface);
+  border: 1px solid var(--ct-line);
+  box-shadow: var(--ct-shadow-card);
+  transition: transform 0.2s ease, box-shadow 0.2s ease, border-color 0.2s ease;
+}
+
+.ct-card-interactive:hover {
+  border-color: rgba(245, 158, 11, 0.55);
+  box-shadow: var(--ct-shadow-card-hover);
+  transform: translateY(-2px);
+}
+
+.ct-btn-amber {
+  background-image: linear-gradient(135deg, #fbbf24 0%, #f59e0b 50%, #ea580c 100%);
+  color: #ffffff;
+  box-shadow: var(--ct-shadow-btn);
+  transition: filter 0.2s ease, transform 0.15s ease, box-shadow 0.2s ease;
+}
+
+.ct-btn-amber:hover {
+  filter: brightness(1.05);
+  transform: translateY(-1px);
+}
+
+.ct-btn-amber:disabled {
+  opacity: 0.6;
+  transform: none;
+}
+
+.ct-btn-green {
+  background-image: linear-gradient(135deg, #34d399 0%, #10b981 55%, #059669 100%);
+  color: #ffffff;
+  box-shadow: 0 10px 22px -6px rgba(16, 185, 129, 0.44);
+  transition: filter 0.2s ease, transform 0.15s ease;
+}
+
+.ct-btn-green:hover {
+  filter: brightness(1.05);
+  transform: translateY(-1px);
+}
+
+.ct-amber-gradient-text {
+  background-image: linear-gradient(120deg, #d97706 0%, #f59e0b 50%, #ea580c 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
 }
 
 .tabular-nums {

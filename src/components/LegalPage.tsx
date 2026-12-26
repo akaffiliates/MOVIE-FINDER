@@ -80,22 +80,24 @@ export function LegalPage({ page, onBack, onNavigate }: LegalPageProps) {
 
         <div className="flex flex-wrap gap-1.5">
           {NAV_ITEMS.map((item) => (
-            <button
+            <a
               key={item.id}
-              type="button"
-              onClick={() => {
+              href={`/${item.id}`}
+              onClick={(e) => {
+                if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+                e.preventDefault();
                 setSent(false);
                 setError(null);
                 onNavigate(item.id);
               }}
-              className={`rounded-lg px-3 py-1.5 text-xs font-semibold cursor-pointer transition-all ${
+              className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition-all ${
                 page === item.id
                   ? 'ct-btn-amber'
                   : 'text-ink-muted hover:bg-surface-soft hover:text-ink'
               }`}
             >
               {item.label}
-            </button>
+            </a>
           ))}
         </div>
       </div>
@@ -197,9 +199,12 @@ export function LegalPage({ page, onBack, onNavigate }: LegalPageProps) {
             <p>
               Automated video and image identification can produce uncertain or incomplete results, especially for heavily edited clips or low-resolution screenshots. CineTrace is provided &ldquo;as is&rdquo; without warranties of absolute accuracy or availability.
             </p>
-            <h2 className="font-display text-xl font-semibold text-ink">Intellectual Property</h2>
+            <h2 className="font-display text-xl font-semibold text-ink">Copyright &amp; Intellectual Property</h2>
             <p>
-              Movie titles, posters, stills, and streaming marks belong to their respective copyright holders and are displayed solely for identification and reference.
+              &copy; {Math.max(2026, new Date().getFullYear())} CineTrace. All rights reserved. The CineTrace brand name, interface design, original editorial guides, and custom code are protected by copyright. Unauthorized copying or republication of our original guides and site assets is prohibited.
+            </p>
+            <p>
+              All movie titles, TV series names, official posters, promotional stills, trailers, and streaming platform trademarks displayed in search results belong solely to their respective copyright holders and are referenced strictly for identification and informational purposes.
             </p>
           </>
         )}
@@ -246,7 +251,28 @@ export function LegalPage({ page, onBack, onNavigate }: LegalPageProps) {
               CineTrace does not host, stream, or distribute full movies or TV episodes. The site operates solely as an identification reference tool linking to official trailers, IMDb, TMDB, Wikipedia, and legitimate streaming availability guides.
             </p>
             <p>
-              If you are a copyright owner or authorized agent and believe any thumbnail, poster reference, or example entry displayed on CineTrace should be updated or removed, please contact us through the Contact page with the exact URL and description of the work so we can respond promptly.
+              If you are a copyright owner or authorized agent and believe any thumbnail, poster reference, or example entry displayed on CineTrace should be updated or removed, please reach out through our{' '}
+              <a
+                href="/contact"
+                onClick={(e) => {
+                  if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+                  e.preventDefault();
+                  onNavigate('contact');
+                }}
+                className="font-semibold text-accent hover:underline"
+              >
+                Contact page
+              </a>{' '}
+              with the following details so we can review and respond promptly:
+            </p>
+            <ul className="space-y-2 rounded-xl border border-line bg-surface-soft p-5 text-xs sm:text-sm text-ink-muted list-disc list-inside">
+              <li>Identification of the copyrighted work you claim has been referenced improperly.</li>
+              <li>The exact CineTrace page URL or featured entry title where the reference appears.</li>
+              <li>Your full name, role (owner or authorized agent), and a valid reply email address.</li>
+              <li>A good-faith statement confirming the accuracy of your notice.</li>
+            </ul>
+            <p className="text-xs text-ink-soft">
+              &copy; {Math.max(2026, new Date().getFullYear())} CineTrace. All rights reserved. Third-party film titles, posters, and trademarks remain the property of their respective owners.
             </p>
           </>
         )}

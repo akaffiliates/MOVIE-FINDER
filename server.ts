@@ -1,5 +1,6 @@
 import 'dotenv/config';
 import express from 'express';
+import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { IdentifyRequest } from './src/types.ts';
@@ -10,6 +11,7 @@ import {
   mapUpstreamError,
   runMovieIdentification,
 } from './server/identify.ts';
+import { injectSeoIntoIndexHtml, resolvePageSeo } from './server/seoPages.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -234,28 +236,69 @@ async function startServer(): Promise<void> {
     }
   });
 
+  const shouldServeSeoHtml = (req: express.Request): boolean => {
+    if (req.method !== 'GET') return false;
+    const p = req.path || '/';
+    if (
+      p.startsWith('/api/') ||
+      p === '/api' ||
+      p.startsWith('/@') ||
+      p.startsWith('/src/') ||
+      p.startsWith('/node_modules/') ||
+      p.startsWith('/assets/')
+    ) {
+      return false;
+    }
+    // Skip files with extensions (e.g., .js, .css, .png, .xml, .txt, .ico)
+    if (path.extname(p)) return false;
+    const accept = (req.headers.accept || '').toLowerCase();
+    return accept.includes('text/html') || accept.includes('*/*') || accept === '';
+  };
+
   if (!isProduction) {
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
       server: { middlewareMode: true },
-      appType: 'spa',
+      appType: 'custom',
     });
+
     app.use(vite.middlewares);
+
+    app.get('*', async (req, res, next) => {
+      if (!shouldServeSeoHtml(req)) {
+        next();
+        return;
+      }
+      try {
+        const indexPath = path.resolve(__dirname, 'index.html');
+        const rawTemplate = fs.readFileSync(indexPath, 'utf-8');
+        const transformed = await vite.transformIndexHtml(req.originalUrl, rawTemplate);
+        const host = (req.get('x-forwarded-host') || req.get('host') || '').split(',')[0].trim();
+        const meta = resolvePageSeo(req.path, host);
+        const html = injectSeoIntoIndexHtml(transformed, meta, host);
+        res.status(meta.status).set({ 'Content-Type': 'text/html; charset=utf-8' }).send(html);
+      } catch (err) {
+        vite.ssrFixStacktrace(err as Error);
+        next(err);
+      }
+    });
   } else {
     const distDir = path.resolve(__dirname, 'dist');
+    const indexTemplate = fs.readFileSync(path.join(distDir, 'index.html'), 'utf-8');
+
     app.use(
       express.static(distDir, {
+        index: false,
         maxAge: '1h',
         dotfiles: 'deny',
-        // HTML points at hashed asset files, so it must be revalidated to pick up new deploys.
-        setHeaders: (res, filePath) => {
-          if (filePath.endsWith('.html')) res.setHeader('Cache-Control', 'no-cache');
-        },
       })
     );
-    app.get('*', (_req, res) => {
-      res.set('Cache-Control', 'no-cache');
-      res.sendFile(path.join(distDir, 'index.html'), { cacheControl: false });
+
+    app.get('*', (req, res) => {
+      const host = (req.get('x-forwarded-host') || req.get('host') || '').split(',')[0].trim();
+      const meta = resolvePageSeo(req.path, host);
+      const html = injectSeoIntoIndexHtml(indexTemplate, meta, host);
+      res.status(meta.status).set({ 'Content-Type': 'text/html; charset=utf-8' }).send(html);
     });
   }
 

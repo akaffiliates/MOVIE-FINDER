@@ -38,21 +38,29 @@ export function CookieConsentBanner({ onOpenLegal }: CookieConsentBannerProps) {
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <p className="text-xs leading-relaxed text-ink-muted">
           CineTrace uses browser storage for your local history and preferences, and uses Google AdSense cookies only when ads are active. Choosing &ldquo;Essential Only&rdquo; switches ads to non-personalized mode. Read our{' '}
-          <button
-            type="button"
-            onClick={() => onOpenLegal('privacy')}
-            className="font-semibold text-accent hover:underline cursor-pointer"
+          <a
+            href="/privacy"
+            onClick={(e) => {
+              if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+              e.preventDefault();
+              onOpenLegal('privacy');
+            }}
+            className="font-semibold text-accent hover:underline"
           >
             Privacy Policy
-          </button>{' '}
+          </a>{' '}
           and{' '}
-          <button
-            type="button"
-            onClick={() => onOpenLegal('cookies')}
-            className="font-semibold text-accent hover:underline cursor-pointer"
+          <a
+            href="/cookies"
+            onClick={(e) => {
+              if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+              e.preventDefault();
+              onOpenLegal('cookies');
+            }}
+            className="font-semibold text-accent hover:underline"
           >
             Cookie Policy
-          </button>
+          </a>
           .
         </p>
         <div className="flex shrink-0 items-center gap-2">

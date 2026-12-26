@@ -4,6 +4,8 @@ import { AdSlot } from './components/AdSlot.tsx';
 import { CookieConsentBanner } from './components/CookieConsentBanner.tsx';
 import { EditorialGuide } from './components/EditorialGuide.tsx';
 import { FinderWorkbench } from './components/FinderWorkbench.tsx';
+import { Footer } from './components/Footer.tsx';
+import { GuidesPage } from './components/GuidesPage.tsx';
 import { Header } from './components/Header.tsx';
 import { LegalPage } from './components/LegalPage.tsx';
 import { LibraryView } from './components/LibraryView.tsx';
@@ -27,9 +29,8 @@ import {
   toggleSaveItem,
   upsertHistoryItem,
 } from './utils/storage.ts';
-import { requestOpenCookieBanner } from './utils/adsense.ts';
 
-const LEGAL_HASHES = new Set<LegalPageId>([
+const LEGAL_PAGES = new Set<LegalPageId>([
   'privacy',
   'terms',
   'cookies',
@@ -38,9 +39,33 @@ const LEGAL_HASHES = new Set<LegalPageId>([
   'dmca',
 ]);
 
+type RouteState =
+  | { kind: 'home' }
+  | { kind: 'library' }
+  | { kind: 'guides'; slug: string | null }
+  | { kind: 'legal'; page: LegalPageId }
+  | { kind: 'notfound' };
+
+function parseLocationRoute(): RouteState {
+  const cleanPath = (window.location.pathname || '/').replace(/\/+$/, '') || '/';
+  if (cleanPath === '/') {
+    const hash = window.location.hash.replace(/^#/, '') as LegalPageId;
+    if (LEGAL_PAGES.has(hash)) return { kind: 'legal', page: hash };
+    return { kind: 'home' };
+  }
+  if (cleanPath === '/library') return { kind: 'library' };
+  if (cleanPath === '/guides') return { kind: 'guides', slug: null };
+  if (cleanPath.startsWith('/guides/')) {
+    const slug = cleanPath.slice('/guides/'.length).trim();
+    return { kind: 'guides', slug: slug || null };
+  }
+  const maybeLegal = cleanPath.slice(1) as LegalPageId;
+  if (LEGAL_PAGES.has(maybeLegal)) return { kind: 'legal', page: maybeLegal };
+  return { kind: 'notfound' };
+}
+
 export default function App() {
-  const [view, setView] = useState<'home' | 'library'>('home');
-  const [legalPage, setLegalPage] = useState<LegalPageId | null>(null);
+  const [route, setRoute] = useState<RouteState>(() => parseLocationRoute());
   const [mode, setMode] = useState<InputMode>('url');
   const [region, setRegion] = useState<string>(() => loadRegion());
   const [library, setLibrary] = useState<IdentificationResult[]>(() => loadLibrary());
@@ -78,24 +103,57 @@ export default function App() {
     };
   }, []);
 
-  useEffect(() => {
-    const syncHash = () => {
-      const hash = window.location.hash.replace(/^#/, '') as LegalPageId;
-      if (LEGAL_HASHES.has(hash)) {
-        setLegalPage(hash);
-        window.scrollTo({ top: 0, behavior: 'smooth' });
+  const navigatePath = useCallback((rawPath: string, replace = false) => {
+    const cleanPath = (rawPath || '/').replace(/\/+$/, '') || '/';
+    if (window.location.pathname !== cleanPath || window.location.hash) {
+      if (replace) {
+        window.history.replaceState(null, '', cleanPath);
+      } else {
+        window.history.pushState(null, '', cleanPath);
       }
-    };
-    syncHash();
-    window.addEventListener('hashchange', syncHash);
-    return () => window.removeEventListener('hashchange', syncHash);
-  }, []);
-
-  const openLegalPage = useCallback((page: LegalPageId) => {
-    setLegalPage(page);
-    window.history.replaceState(null, '', `#${page}`);
+    }
+    const nextRoute = parseLocationRoute();
+    setRoute(nextRoute);
+    if (nextRoute.kind === 'home') {
+      setCurrentResult(null);
+      setApiError(null);
+      setIsScanning(false);
+    }
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }, []);
+
+  useEffect(() => {
+    const onPopState = () => {
+      const next = parseLocationRoute();
+      setRoute(next);
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    };
+    const onHashChange = () => {
+      const hash = window.location.hash.replace(/^#/, '') as LegalPageId;
+      if (LEGAL_PAGES.has(hash)) {
+        navigatePath(`/${hash}`, true);
+      }
+    };
+    // Clean legacy #legal hash on initial load so canonical URLs stay consistent
+    const initialHash = window.location.hash.replace(/^#/, '') as LegalPageId;
+    if (window.location.pathname === '/' && LEGAL_PAGES.has(initialHash)) {
+      window.history.replaceState(null, '', `/${initialHash}`);
+      setRoute({ kind: 'legal', page: initialHash });
+    }
+    window.addEventListener('popstate', onPopState);
+    window.addEventListener('hashchange', onHashChange);
+    return () => {
+      window.removeEventListener('popstate', onPopState);
+      window.removeEventListener('hashchange', onHashChange);
+    };
+  }, [navigatePath]);
+
+  const openLegalPage = useCallback(
+    (page: LegalPageId) => {
+      navigatePath(`/${page}`);
+    },
+    [navigatePath]
+  );
 
   const showToast = useCallback((message: string) => {
     setToast(message);
@@ -108,8 +166,10 @@ export default function App() {
 
   const runIdentification = useCallback(
     async (request: IdentifyRequest, previewImages: string[], querySummary: string) => {
-      setView('home');
-      setLegalPage(null);
+      if (window.location.pathname !== '/') {
+        window.history.pushState(null, '', '/');
+      }
+      setRoute({ kind: 'home' });
       setApiError(null);
       setIsScanning(true);
       setScanFrames(previewImages);
@@ -236,8 +296,11 @@ export default function App() {
   };
 
   const handleScrollToSection = (sectionId: string) => {
-    if (view !== 'home' || currentResult || isScanning) {
-      setView('home');
+    if (route.kind !== 'home' || currentResult || isScanning) {
+      if (window.location.pathname !== '/') {
+        window.history.pushState(null, '', '/');
+      }
+      setRoute({ kind: 'home' });
       setCurrentResult(null);
       setIsScanning(false);
       window.setTimeout(() => {
@@ -248,49 +311,61 @@ export default function App() {
     }
   };
 
-  const handleNavigateHome = () => {
-    setView('home');
-    setLegalPage(null);
-    setCurrentResult(null);
-    setApiError(null);
-    setIsScanning(false);
-    if (window.location.hash) window.history.replaceState(null, '', window.location.pathname);
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+  const handleNavigateHome = useCallback(() => {
+    navigatePath('/');
+  }, [navigatePath]);
+
+  const handleFooterLink = (e: React.MouseEvent<HTMLAnchorElement>, path: string) => {
+    if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+    e.preventDefault();
+    navigatePath(path);
   };
+
+  const activeHeaderView: 'home' | 'library' | 'guides' | 'legal' =
+    route.kind === 'library'
+      ? 'library'
+      : route.kind === 'guides'
+        ? 'guides'
+        : route.kind === 'legal'
+          ? 'legal'
+          : 'home';
+
+  const canShowResultAd = Boolean(
+    currentResult &&
+      currentResult.verdict !== 'needs_clues' &&
+      currentResult.status !== 'uncertain' &&
+      currentResult.title.toLowerCase() !== 'movie not identified'
+  );
 
   const recentPreview = library.slice(0, 3);
 
   return (
     <div className="flex min-h-screen flex-col overflow-x-hidden text-ink">
       <Header
-        activeView={view}
+        activeView={activeHeaderView}
         savedCount={savedCount}
-        onNavigateHome={handleNavigateHome}
-        onNavigateLibrary={() => {
-          setLegalPage(null);
-          setView('library');
-          window.scrollTo({ top: 0, behavior: 'smooth' });
-        }}
-        onScrollToSection={(sectionId) => {
-          setLegalPage(null);
-          handleScrollToSection(sectionId);
-        }}
+        onNavigatePath={navigatePath}
+        onScrollToSection={handleScrollToSection}
       />
 
       <main className="flex-1">
-        {legalPage ? (
+        {route.kind === 'legal' ? (
           <LegalPage
-            page={legalPage}
+            page={route.page}
             onBack={handleNavigateHome}
             onNavigate={openLegalPage}
           />
-        ) : view === 'library' ? (
+        ) : route.kind === 'guides' ? (
+          <GuidesPage slug={route.slug} onNavigatePath={navigatePath} />
+        ) : route.kind === 'library' ? (
           <LibraryView
             items={library}
             onOpenResult={(item) => {
-              setLegalPage(null);
+              if (window.location.pathname !== '/') {
+                window.history.pushState(null, '', '/');
+              }
+              setRoute({ kind: 'home' });
               setCurrentResult(item);
-              setView('home');
               setApiError(null);
               window.scrollTo({ top: 0, behavior: 'smooth' });
             }}
@@ -299,6 +374,32 @@ export default function App() {
             onClearHistory={handleClearUnsaved}
             onStartNewSearch={handleNavigateHome}
           />
+        ) : route.kind === 'notfound' ? (
+          <div className="mx-auto max-w-xl px-4 sm:px-6 py-20 text-center">
+            <div className="ct-card rounded-2xl p-8">
+              <p className="font-mono text-xs font-semibold text-accent">404</p>
+              <h1 className="mt-2 font-display text-3xl font-bold text-ink">Page not found</h1>
+              <p className="mt-3 text-sm leading-relaxed text-ink-muted">
+                The page you requested does not exist. Return to the movie finder or browse our original identification guides.
+              </p>
+              <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
+                <a
+                  href="/"
+                  onClick={(e) => handleFooterLink(e, '/')}
+                  className="ct-btn-amber inline-flex items-center justify-center rounded-xl px-5 py-2.5 text-sm font-semibold"
+                >
+                  Open Movie Finder
+                </a>
+                <a
+                  href="/guides"
+                  onClick={(e) => handleFooterLink(e, '/guides')}
+                  className="inline-flex items-center justify-center rounded-xl border border-line-strong bg-surface px-5 py-2.5 text-sm font-semibold text-ink hover:border-amber-400"
+                >
+                  Browse Guides
+                </a>
+              </div>
+            </div>
+          </div>
         ) : isScanning ? (
           <div className="mx-auto max-w-[1280px] px-4 sm:px-6 py-10 sm:py-16">
             <ScanningState mode={mode} previewFrames={scanFrames} queryText={scanQuery} />
@@ -324,7 +425,7 @@ export default function App() {
               onNotify={showToast}
               isRefining={isScanning}
             />
-            <AdSlot placement="result" className="mt-10 px-0 sm:px-0" />
+            {canShowResultAd && <AdSlot placement="result" className="mt-10 px-0 sm:px-0" />}
           </div>
         ) : (
           <>
@@ -472,16 +573,13 @@ export default function App() {
                   <h2 className="font-display text-2xl font-semibold text-ink">
                     Recent discoveries
                   </h2>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setView('library');
-                      window.scrollTo({ top: 0, behavior: 'smooth' });
-                    }}
-                    className="text-sm font-semibold text-accent hover:underline whitespace-nowrap cursor-pointer"
+                  <a
+                    href="/library"
+                    onClick={(e) => handleFooterLink(e, '/library')}
+                    className="text-sm font-semibold text-accent hover:underline whitespace-nowrap"
                   >
                     View all ({library.length})
-                  </button>
+                  </a>
                 </div>
                 <div className="mt-6 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
                   {recentPreview.map((item) => {
@@ -609,8 +707,9 @@ export default function App() {
                 </div>
               </div>
             </section>
-            {/* Original editorial guide & FAQ for users and AdSense quality standards */}
-            <EditorialGuide />
+
+            {/* Original editorial guide, 6 articles & FAQ */}
+            <EditorialGuide onOpenPath={navigatePath} />
 
             {/* Footer AdSense slot (renders only when approved/configured) */}
             <AdSlot placement="footer" className="pb-12" />
@@ -618,58 +717,10 @@ export default function App() {
         )}
       </main>
 
-      {/* Footer with legal links */}
-      <footer className="border-t border-line bg-surface">
-        <div className="mx-auto flex max-w-[1280px] flex-col gap-5 px-4 sm:px-6 py-10 md:flex-row md:items-center md:justify-between">
-          <div>
-            <p className="font-display text-base font-bold text-ink">CineTrace</p>
-            <p className="mt-1 text-xs text-ink-soft">
-              No login or registration. Your history is saved privately on this device.
-            </p>
-          </div>
-          <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-xs font-medium text-ink-muted">
-            <button type="button" onClick={handleNavigateHome} className="hover:text-accent cursor-pointer">
-              Identify
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setLegalPage(null);
-                setView('library');
-                window.scrollTo({ top: 0, behavior: 'smooth' });
-              }}
-              className="hover:text-accent cursor-pointer"
-            >
-              Library
-            </button>
-            <button type="button" onClick={() => openLegalPage('about')} className="hover:text-accent cursor-pointer">
-              About
-            </button>
-            <button type="button" onClick={() => openLegalPage('privacy')} className="hover:text-accent cursor-pointer">
-              Privacy Policy
-            </button>
-            <button type="button" onClick={() => openLegalPage('terms')} className="hover:text-accent cursor-pointer">
-              Terms
-            </button>
-            <button type="button" onClick={() => openLegalPage('cookies')} className="hover:text-accent cursor-pointer">
-              Cookies
-            </button>
-            <button type="button" onClick={() => openLegalPage('dmca')} className="hover:text-accent cursor-pointer">
-              DMCA
-            </button>
-            <button type="button" onClick={() => openLegalPage('contact')} className="hover:text-accent cursor-pointer">
-              Contact
-            </button>
-            <button
-              type="button"
-              onClick={requestOpenCookieBanner}
-              className="hover:text-accent cursor-pointer"
-            >
-              Manage Cookies
-            </button>
-          </div>
-        </div>
-      </footer>
+      <Footer
+        onNavigatePath={navigatePath}
+        onScrollToSection={handleScrollToSection}
+      />
 
       <CookieConsentBanner onOpenLegal={openLegalPage} />
 
@@ -686,3 +737,4 @@ export default function App() {
     </div>
   );
 }
+
